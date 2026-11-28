@@ -5,7 +5,7 @@ import qs.Backend.Services
 import qs.Frontend.Styles
 import qs.Frontend.Ui
 
-// Compact expandable font family picker with search filter and Inherit Global reset.
+// Expandable font family picker bound to staged SettingsService draft state.
 Column {
   id: root
 
@@ -19,7 +19,7 @@ Column {
   signal pickedFamily(string family)
   signal clearedOverride()
 
-  width: parent ? parent.width : Style.space(520)
+  width: parent ? parent.width : Style.space(640)
   spacing: Style.space(8)
 
   SettingRow {
@@ -31,7 +31,7 @@ Column {
 
       Button {
         visible: root.allowInherit && root.overrideKey !== ""
-          && !!SettingsService.userShellOverrides[root.overrideKey]
+          && SettingsService.draftShellHasKey(root.overrideKey)
         text: "Reset"
         bordered: true
         foreground: PanelStyle.mutedText
@@ -43,6 +43,8 @@ Column {
       }
 
       Button {
+        clip: true
+        width: Math.min(implicitWidth, Math.max(Style.space(130), Math.round(root.width * 0.42)))
         text: (root.currentFamily || "System Default") + (root.expanded ? "  ▴" : "  ▾")
         bordered: true
         active: root.expanded
@@ -51,23 +53,31 @@ Column {
         fontSize: PanelStyle.captionSize
         horizontalPadding: Style.space(10)
         verticalPadding: Style.space(4)
-        onClicked: root.expanded = !root.expanded
+        onClicked: {
+          if (!root.expanded) SettingsService.ensureFontFamiliesLoaded()
+          root.expanded = !root.expanded
+        }
       }
     }
   }
 
   BorderSurface {
+    id: fontDrop
     visible: root.expanded
     width: parent.width
     height: visible ? Style.space(170) : 0
     color: Style.normalFillFor(PanelStyle.foreground)
     borderSpec: Border.controlSpec("normal", PanelStyle.foreground, PanelStyle.accent)
     radius: PanelStyle.cornerRadius
-    padding: Style.space(8)
+    padding: Style.space(10)
 
     Column {
       anchors.fill: parent
-      spacing: Style.space(6)
+      anchors.topMargin: fontDrop.contentTopInset
+      anchors.rightMargin: fontDrop.contentRightInset
+      anchors.bottomMargin: fontDrop.contentBottomInset
+      anchors.leftMargin: fontDrop.contentLeftInset
+      spacing: Style.space(8)
 
       TextField {
         id: filterField
@@ -82,12 +92,12 @@ Column {
       ListView {
         id: fontList
         width: parent.width
-        height: parent.height - filterField.height - Style.space(6)
+        height: parent.height - filterField.height - Style.space(8)
         clip: true
-        spacing: Style.space(3)
+        spacing: Style.space(4)
         boundsBehavior: Flickable.StopAtBounds
 
-        ScrollBar.vertical: PanelScrollBar {}
+        ScrollBar.vertical: PanelScrollBar { id: fontScroll }
 
         model: {
           var q = filterField.text.trim().toLowerCase()
@@ -102,7 +112,7 @@ Column {
 
         delegate: Button {
           required property string modelData
-          width: fontList.width - Style.space(10)
+          width: fontList.width - (fontScroll.visible ? fontScroll.width + Style.space(8) : 0)
           leftAlign: true
           text: modelData
           selected: modelData === root.currentFamily

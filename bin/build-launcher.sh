@@ -29,6 +29,13 @@ if command -v ninja >/dev/null 2>&1; then
 fi
 
 mkdir -p "$BUILD_DIR" "$(dirname "$BIN_OUT")" "$(dirname "$PLUGIN_OUT")"
+if [[ -f "${BUILD_DIR}/CMakeCache.txt" ]]; then
+    cached_src="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "${BUILD_DIR}/CMakeCache.txt" | head -n 1 || true)"
+    if [[ -n "$cached_src" && "$cached_src" != "$SRC_DIR" ]]; then
+        rm -rf "$BUILD_DIR"
+        mkdir -p "$BUILD_DIR"
+    fi
+fi
 cmake -S "$SRC_DIR" -B "$BUILD_DIR" "${GENERATOR_ARGS[@]}" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$BUILD_DIR" --parallel
 

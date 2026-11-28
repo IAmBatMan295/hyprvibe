@@ -35,6 +35,7 @@ Commands:
   current              Show currently active theme name
   get <color_key>      Print resolved color value for active theme
   set <theme_name>     Apply specified theme across all components
+  sync-appearance      Sync dynamic GTK & Dunst corner radius and fonts
   help                 Show this help message
 EOF
 }
@@ -177,6 +178,272 @@ fontSize=13"
     elif [[ -w "$conf_path" ]]; then
         printf '%s\n' "$conf_body" > "$conf_path" 2>/dev/null || true
         chmod 644 "$conf_path" 2>/dev/null || true
+    fi
+}
+
+parse_shell_corner_radius() {
+    local f="$1"
+    [[ -r "$f" ]] || return 1
+    awk '
+        {
+            line = $0
+            sub(/[[:space:]]*#.*/, "", line)
+        }
+        line ~ /^[[:space:]]*\[/ {
+            in_corner = (line ~ /^[[:space:]]*\[corner\][[:space:]]*$/)
+            next
+        }
+        in_corner && line ~ /^[[:space:]]*radius[[:space:]]*=/ {
+            sub(/^[^=]*=/, "", line)
+            gsub(/[[:space:]"\047]/, "", line)
+            if (line ~ /^-?[0-9]+$/) {
+                print line
+                found = 1
+                exit 0
+            }
+        }
+        END { exit(found ? 0 : 1) }
+    ' "$f"
+}
+
+atomic_write_if_changed() {
+    local target_path="$1"
+    local content="$2"
+    local dir base tmp_f
+    dir="$(dirname "$target_path")"
+    base="$(basename "$target_path")"
+    mkdir -p "$dir" 2>/dev/null || return 0
+    tmp_f="$(mktemp "${dir}/.${base}.XXXXXX" 2>/dev/null || true)"
+    if [[ -n "$tmp_f" ]]; then
+        printf '%s' "$content" > "$tmp_f"
+        if [[ -r "$target_path" ]] && cmp -s "$tmp_f" "$target_path"; then
+            rm -f "$tmp_f"
+            return 0
+        fi
+        chmod 644 "$tmp_f" 2>/dev/null || true
+        mv -f "$tmp_f" "$target_path" 2>/dev/null || rm -f "$tmp_f"
+    fi
+}
+
+parse_shell_font_prop() {
+    local f="$1" want="$2"
+    [[ -r "$f" ]] || return 1
+    awk -v key="$want" '
+        {
+            line = $0
+            sub(/[[:space:]]*#.*/, "", line)
+        }
+        line ~ /^[[:space:]]*\[/ {
+            in_sec = (line ~ /^[[:space:]]*\[font\][[:space:]]*$/)
+            next
+        }
+        in_sec {
+            eq = index(line, "=")
+            if (eq > 0) {
+                k = substr(line, 1, eq - 1)
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", k)
+                if (k == key) {
+                    val = substr(line, eq + 1)
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+                    gsub(/^["\047]|["\047]$/, "", val)
+                    if (val != "") {
+                        print val
+                        found = 1
+                        exit 0
+                    }
+                }
+            }
+        }
+        END { exit(found ? 0 : 1) }
+    ' "$f"
+}
+
+resolve_window_rounding() {
+    local user_home="${USER_HOME:-$HOME}"
+    local hypr_overrides="${user_home}/.config/hyprvibe/hypr-overrides.lua"
+    local r=""
+    if [[ -r "$hypr_overrides" ]]; then
+        r="$(sed -n 's/^-- hyprvibe-settings:.*"rounding":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$hypr_overrides" | head -n 1)"
+    fi
+    if [[ -z "$r" ]] && command -v hyprctl >/dev/null 2>&1; then
+        local raw_json
+        raw_json="$(hyprctl -j getoption decoration:rounding 2>/dev/null || true)"
+        if [[ -n "$raw_json" ]]; then
+            r="$(sed -n 's/.*"int"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' <<< "$raw_json" | head -n 1)"
+        fi
+    fi
+    if [[ -z "$r" ]]; then
+        r="$(parse_shell_corner_radius "${user_home}/.config/hyprvibe/shell.toml" || parse_shell_corner_radius "${STATE_DIR}/shell.toml" || true)"
+    fi
+    if [[ -z "$r" || ! "$r" =~ ^-?[0-9]+$ || "$r" -lt 0 ]]; then
+        r=0
+    fi
+    printf '%s\n' "$r"
+}
+
+sync_gtk_appearance() {
+    local user_home="${USER_HOME:-$HOME}"
+    local cfg_home="${user_home}/.config"
+    if [[ -n "${XDG_CONFIG_HOME:-}" && "$XDG_CONFIG_HOME" == "${user_home}/"* ]]; then
+        cfg_home="$XDG_CONFIG_HOME"
+    fi
+    local user_shell="${user_home}/.config/hyprvibe/shell.toml"
+    local theme_shell="${STATE_DIR}/shell.toml"
+    local colors_file="${STATE_DIR}/colors.toml"
+
+    [[ -f "$colors_file" ]] || return 0
+    load_colors_file "$colors_file"
+
+    local font_family base_px pt_size
+    font_family="$(parse_shell_font_prop "$user_shell" "family" || parse_shell_font_prop "$theme_shell" "family" || echo "JetBrainsMono Nerd Font")"
+    base_px="$(parse_shell_font_prop "$user_shell" "base-size" || parse_shell_font_prop "$theme_shell" "base-size" || echo "14")"
+    [[ "$base_px" =~ ^[0-9]+$ ]] || base_px=14
+    pt_size=$(( (base_px * 3 + 2) / 4 ))
+    (( pt_size < 8 )) && pt_size=8
+    (( pt_size > 18 )) && pt_size=18
+
+    local r
+    r="$(resolve_window_rounding)"
+
+    local win_r="$r"
+    local ctrl_r=$(( r > 8 ? 8 : r ))
+    local small_r=$(( r > 4 ? 4 : r ))
+    local switch_r=0
+    (( r > 0 )) && switch_r=999
+
+    local gtk_app_css="window.background,
+dialog.background,
+messagedialog.background {
+    border-radius: ${win_r}px;
+}
+
+decoration,
+popover > contents,
+menu,
+tooltip,
+tooltip.background {
+    border-radius: ${win_r}px;
+}
+
+button,
+entry,
+spinbutton,
+combobox > box > button.combo,
+.card,
+card,
+row,
+notebook tab,
+headerbar {
+    border-radius: ${ctrl_r}px;
+}
+
+check,
+radio,
+scrollbar slider,
+progressbar,
+progressbar > trough,
+progressbar > trough > progress,
+scale > trough,
+scale > trough > highlight {
+    border-radius: ${small_r}px;
+}
+
+switch,
+switch > slider {
+    border-radius: ${switch_r}px;
+}
+"
+    atomic_write_if_changed "${STATE_DIR}/gtk-appearance.css" "$gtk_app_css"
+
+    local icon_theme=""
+    if [[ -f "${STATE_DIR}/theme/icons.theme" && -s "${STATE_DIR}/theme/icons.theme" ]]; then
+        icon_theme="$(<"${STATE_DIR}/theme/icons.theme")"
+        icon_theme="${icon_theme//[[:space:]]/}"
+    fi
+    if [[ -z "$icon_theme" && -r "${cfg_home}/gtk-3.0/settings.ini" ]]; then
+        icon_theme="$(sed -n 's/^gtk-icon-theme-name=//p' "${cfg_home}/gtk-3.0/settings.ini" | head -n 1 | tr -d '\r')"
+    fi
+    icon_theme="${icon_theme:-YAMIS}"
+
+    local mode gtk_theme_name gtk_dark_pref="1"
+    mode="$(get_theme_color "mode" "dark")"
+    if [[ "$mode" == "light" ]]; then
+        gtk_theme_name="adw-gtk3"
+        gtk_dark_pref="0"
+    else
+        gtk_theme_name="adw-gtk3-dark"
+        gtk_dark_pref="1"
+    fi
+
+    local gtkrc_body="gtk-theme-name=\"${gtk_theme_name}\"
+gtk-icon-theme-name=\"${icon_theme}\"
+gtk-font-name=\"${font_family} ${pt_size}\"
+gtk-application-prefer-dark-theme=${gtk_dark_pref}
+"
+    atomic_write_if_changed "${STATE_DIR}/gtkrc-2.0" "$gtkrc_body"
+
+    if command -v gsettings >/dev/null 2>&1 && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+        gsettings set org.gnome.desktop.interface font-name "${font_family} ${pt_size}" 2>/dev/null || true
+    fi
+}
+
+cmd_sync_appearance() {
+    exec 9>"$LOCK_FILE"
+    flock 9
+    mkdir -p "$STATE_DIR"
+    sync_dunst_corner_radius
+    sync_gtk_appearance
+    flock -u 9
+}
+
+sync_dunst_corner_radius() {
+    local user_home="${USER_HOME:-$HOME}"
+    local user_shell="${user_home}/.config/hyprvibe/shell.toml"
+    local theme_shell="${STATE_DIR}/shell.toml"
+    local hypr_overrides="${user_home}/.config/hyprvibe/hypr-overrides.lua"
+    local dunst_dir="${user_home}/.config/dunst/dunstrc.d"
+    local dunst_override="${dunst_dir}/99-hyprvibe-settings.conf"
+
+    local r=""
+    r="$(parse_shell_corner_radius "$user_shell" || true)"
+    if [[ -z "$r" ]]; then
+        r="$(parse_shell_corner_radius "$theme_shell" || true)"
+    fi
+
+    if [[ -z "$r" || "$r" -lt 0 ]]; then
+        r=""
+        if command -v hyprctl >/dev/null 2>&1; then
+            local raw_json
+            raw_json="$(hyprctl -j getoption decoration:rounding 2>/dev/null || true)"
+            if [[ -n "$raw_json" ]]; then
+                r="$(sed -n 's/.*"int"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' <<< "$raw_json" | head -n 1)"
+            fi
+        fi
+        if [[ -z "$r" && -r "$hypr_overrides" ]]; then
+            r="$(sed -n 's/^-- hyprvibe-settings:.*"rounding":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$hypr_overrides" | head -n 1)"
+        fi
+        r="${r:-0}"
+    fi
+
+    if (( r < 0 )); then r=0; fi
+    local pb_r=0
+    if (( r > 0 )); then
+        pb_r=$(( r < 4 ? r : 4 ))
+    fi
+
+    local desired
+    printf -v desired '[global]\n    corner_radius = %d\n    progress_bar_corner_radius = %d\n' "$r" "$pb_r"
+
+    mkdir -p "$dunst_dir" 2>/dev/null || return 0
+    if [[ -r "$dunst_override" ]] && [[ "$(<"$dunst_override")" == "${desired%$'\n'}" ]]; then
+        return 0
+    fi
+    local tmp_dunst
+    tmp_dunst="$(mktemp "${dunst_dir}/.99-hyprvibe-settings.XXXXXX" 2>/dev/null || true)"
+    if [[ -n "$tmp_dunst" ]]; then
+        printf '%s' "$desired" > "$tmp_dunst"
+        chmod 644 "$tmp_dunst" 2>/dev/null || true
+        mv -f "$tmp_dunst" "$dunst_override" 2>/dev/null || rm -f "$tmp_dunst"
     fi
 }
 
@@ -346,11 +613,13 @@ cmd_set() {
         quickshell ipc call shell applyTheme "$colors_b64" "$shell_b64" >/dev/null 2>&1 || true
     fi
 
-    # Reload desktop components
+    # Reload desktop components (sync Hyprland before reading effective rounding for Dunst)
     if command -v hyprctl >/dev/null 2>&1 && pgrep -x Hyprland >/dev/null 2>&1; then
-        hyprctl reload >/dev/null 2>&1 &
+        hyprctl reload >/dev/null 2>&1 || true
     fi
 
+    sync_dunst_corner_radius
+    sync_gtk_appearance
     if command -v dunstctl >/dev/null 2>&1 && pgrep -x dunst >/dev/null 2>&1; then
         dunstctl reload >/dev/null 2>&1 &
     fi
@@ -415,7 +684,7 @@ cmd_menu() {
     current_title="$(format_theme_title "$current")"
 
     local selected=""
-    selected=$(printf '%s\n' "$display_themes" | hyprvibe-dmenu -dmenu --preset theme -markup-rows -p "Theme" -select "$current_title" 2>/dev/null || true)
+    selected=$(printf '%s\n' "$display_themes" | hyprvibe-dmenu -dmenu --preset theme -markup-rows -select "$current_title" 2>/dev/null || true)
 
     # Strip any Pango markup tags from selection and map title directly back to directory slug
     selected=$(printf '%s' "$selected" | sed -E 's/<[^>]*>//g')
@@ -442,6 +711,9 @@ main() {
             ;;
         set)
             cmd_set "$@"
+            ;;
+        sync-appearance)
+            cmd_sync_appearance "$@"
             ;;
         menu)
             cmd_menu "$@"

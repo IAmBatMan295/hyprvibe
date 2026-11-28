@@ -652,7 +652,6 @@ PanelShell {
     readonly property color statusColor: {
       if (isFailed) return root.bar.urgent
       if (row.hasCursor) return ThemeStore.accent
-      if (isConnected) return ThemeStore.accent
       if (isBusy) return PanelStyle.lightForeground
       return PanelStyle.mutedText
     }
@@ -822,11 +821,11 @@ PanelShell {
         Text {
           textFormat: Text.PlainText
           text: GlitchBus.panelText(row.net ? (row.net.ssid || "Hidden") : "")
-          color: row.hasCursor ? ThemeStore.accent : (row.isConnected ? ThemeStore.accent : PanelStyle.foreground)
+          color: row.hasCursor ? ThemeStore.accent : PanelStyle.foreground
           Behavior on color { ColorAnimation { duration: PanelStyle.hoverColorAnimMs } }
           font.family: PanelStyle.fontFamily
           font.pixelSize: PanelStyle.bodySize
-          font.bold: row.isConnected || row.hasCursor
+          font.bold: row.hasCursor
           elide: Text.ElideRight
           width: parent.width
         }

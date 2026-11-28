@@ -5,140 +5,59 @@ import qs.Frontend.Styles
 import qs.Frontend.Ui
 import ".."
 
-// Bar layout, position, transparency, autohide, typography, widget styles, and ordering.
+// Staged draft controls for Quickshell Bar position, widgets, ordering, clock, and per-bar typography.
 Column {
   id: root
 
-  width: parent ? parent.width : Style.space(540)
+  width: parent ? parent.width : Style.space(640)
   spacing: Style.space(12)
 
+  Text {
+    width: parent.width
+    wrapMode: Text.WordWrap
+    textFormat: Text.PlainText
+    text: "Applies to Quickshell status bar only (~/.config/quickshell/user-shell.json & shell.toml [bar])."
+    color: PanelStyle.mutedText
+    font.family: PanelStyle.fontFamily
+    font.pixelSize: PanelStyle.captionSize
+  }
+
   PanelSectionHeader {
-    text: "BAR BEHAVIOR & POSITION"
+    text: "POSITION & BEHAVIOR"
     foreground: PanelStyle.foreground
     fontFamily: PanelStyle.fontFamily
   }
 
   SettingChoices {
     label: "Bar screen edge"
-    currentValue: ShellConfig.barConfig.position || "top"
+    currentValue: SettingsService.draftBarConfig.position || "top"
     options: [
       { label: "Top", value: "top" },
       { label: "Bottom", value: "bottom" },
       { label: "Left", value: "left" },
       { label: "Right", value: "right" }
     ]
-    onSelectedValue: function(v) { SettingsService.setBarField("position", v) }
+    onSelectedValue: function(v) { SettingsService.setDraftBarField("position", v) }
   }
 
   SettingToggle {
     label: "Autohide bar"
     hint: "Reveal on edge hover or SUPER+W"
-    checked: ShellConfig.barConfig.autohide === true
-    onToggledValue: function(v) { SettingsService.setBarField("autohide", v) }
+    checked: SettingsService.draftBarConfig.autohide === true
+    onToggledValue: function(v) { SettingsService.setDraftBarField("autohide", v) }
   }
 
   SettingToggle {
     label: "Transparent bar surface"
     hint: "Blend bar into wallpaper instead of opaque fill"
-    checked: ShellConfig.barConfig.transparent === true
-    onToggledValue: function(v) { SettingsService.setBarField("transparent", v) }
+    checked: SettingsService.draftBarConfig.transparent === true
+    onToggledValue: function(v) { SettingsService.setDraftBarField("transparent", v) }
   }
 
   PanelSeparator { foreground: PanelStyle.foreground }
 
   PanelSectionHeader {
-    text: "BAR STYLE & SIZING"
-    foreground: PanelStyle.foreground
-    fontFamily: PanelStyle.fontFamily
-  }
-
-  SettingFontPicker {
-    label: "Bar font family"
-    currentFamily: BarStyle.fontFamily
-    overrideKey: "bar.font-family"
-    allowInherit: true
-    onPickedFamily: function(f) { SettingsService.setShellOverride("bar.font-family", f) }
-    onClearedOverride: SettingsService.setShellOverride("bar.font-family", "")
-  }
-
-  SettingSlider {
-    label: "Bar text size"
-    value: SettingsService.effectiveShellInt(["bar.font-size"], Style.font.body)
-    minimum: 9
-    maximum: 20
-    step: 1
-    integer: true
-    suffix: "px"
-    onMovedValue: function(v) { SettingsService.setShellOverride("bar.font-size", Math.round(v)) }
-  }
-
-  SettingSlider {
-    label: "Horizontal bar height"
-    value: SettingsService.effectiveShellInt(["bar.size-horizontal"], 26)
-    minimum: 20
-    maximum: 44
-    step: 1
-    integer: true
-    suffix: "px"
-    onMovedValue: function(v) { SettingsService.setShellOverride("bar.size-horizontal", Math.round(v)) }
-  }
-
-  SettingSlider {
-    label: "Bar icon size"
-    value: SettingsService.effectiveShellInt(["bar.icon-font"], 13)
-    minimum: 10
-    maximum: 22
-    step: 1
-    integer: true
-    suffix: "px"
-    onMovedValue: function(v) { SettingsService.setShellOverride("bar.icon-font", Math.round(v)) }
-  }
-
-  PanelSeparator { foreground: PanelStyle.foreground }
-
-  PanelSectionHeader {
-    text: "WIDGET STYLES"
-    foreground: PanelStyle.foreground
-    fontFamily: PanelStyle.fontFamily
-  }
-
-  SettingChoices {
-    label: "CPU indicator"
-    hint: "Requires Visual effects engine enabled"
-    currentValue: SettingsService.effectiveShellStr(["effects.bar-cpu-style"], "text")
-    options: [
-      { label: "Text", value: "text" },
-      { label: "Arc Reactor", value: "arc-reactor" }
-    ]
-    onSelectedValue: function(v) { SettingsService.setShellOverride("effects.bar-cpu-style", v) }
-  }
-
-  SettingChoices {
-    label: "RAM indicator"
-    hint: "Requires Visual effects engine enabled"
-    currentValue: SettingsService.effectiveShellStr(["effects.bar-ram-style"], "text")
-    options: [
-      { label: "Text", value: "text" },
-      { label: "Silicon Die", value: "silicon-die" }
-    ]
-    onSelectedValue: function(v) { SettingsService.setShellOverride("effects.bar-ram-style", v) }
-  }
-
-  SettingChoices {
-    label: "Clock format preset"
-    currentValue: SettingsService.currentClockFormat()
-    options: [
-      { label: "Compact", value: "ddd d MMM h:mm AP" },
-      { label: "Full Date", value: "dddd  h:mm AP  d MMMM" },
-      { label: "24h Time", value: "HH:mm" }
-    ]
-    onSelectedValue: function(v) { SettingsService.setClockFormat(v) }
-  }
-
-  PanelSeparator { foreground: PanelStyle.foreground }
-
-  PanelSectionHeader {
-    text: "BAR WIDGETS (ENABLE / DISABLE)"
+    text: "BAR WIDGETS"
     foreground: PanelStyle.foreground
     fontFamily: PanelStyle.fontFamily
   }
@@ -149,9 +68,9 @@ Column {
     delegate: SettingToggle {
       required property var modelData
       label: modelData.label
-      hint: modelData.region.toUpperCase() + " section  (" + modelData.id + ")"
-      checked: SettingsService.hasBarWidget(modelData.region, modelData.id)
-      onToggledValue: function(v) { SettingsService.toggleBarWidget(modelData.region, modelData.id, v) }
+      hint: modelData.region.toUpperCase() + " region"
+      checked: SettingsService.draftHasBarWidget(modelData.region, modelData.id)
+      onToggledValue: function(v) { SettingsService.toggleDraftBarWidget(modelData.region, modelData.id, v) }
     }
   }
 
@@ -164,27 +83,32 @@ Column {
   }
 
   Repeater {
-    model: (ShellConfig.barConfig.layout && ShellConfig.barConfig.layout.right) ? ShellConfig.barConfig.layout.right : []
+    model: (SettingsService.draftBarConfig.layout && SettingsService.draftBarConfig.layout.right) ? SettingsService.draftBarConfig.layout.right : []
 
     delegate: Item {
       required property var modelData
       required property int index
-      readonly property var arr: (ShellConfig.barConfig.layout && ShellConfig.barConfig.layout.right) ? ShellConfig.barConfig.layout.right : []
+      readonly property var arr: (SettingsService.draftBarConfig.layout && SettingsService.draftBarConfig.layout.right) ? SettingsService.draftBarConfig.layout.right : []
+      readonly property string rawId: String((modelData && modelData.id) ? modelData.id : modelData)
 
       width: root.width
-      implicitHeight: Style.space(28)
+      implicitHeight: Math.max(Style.space(30), orderActions.implicitHeight + Style.space(4))
 
       Text {
         anchors.left: parent.left
+        anchors.right: orderActions.left
+        anchors.rightMargin: Style.space(12)
         anchors.verticalCenter: parent.verticalCenter
+        elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: String((modelData && modelData.id) ? modelData.id : modelData)
+        text: SettingsService.widgetLabel(rawId)
         color: PanelStyle.foreground
         font.family: PanelStyle.fontFamily
         font.pixelSize: PanelStyle.smallSize
       }
 
       Row {
+        id: orderActions
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         spacing: Style.space(6)
@@ -198,7 +122,7 @@ Column {
           fontSize: PanelStyle.captionSize
           horizontalPadding: Style.space(8)
           verticalPadding: Style.space(2)
-          onClicked: SettingsService.moveBarWidget("right", index, index - 1)
+          onClicked: SettingsService.moveDraftBarWidget("right", index, index - 1)
         }
 
         Button {
@@ -210,9 +134,71 @@ Column {
           fontSize: PanelStyle.captionSize
           horizontalPadding: Style.space(8)
           verticalPadding: Style.space(2)
-          onClicked: SettingsService.moveBarWidget("right", index, index + 1)
+          onClicked: SettingsService.moveDraftBarWidget("right", index, index + 1)
         }
       }
     }
+  }
+
+  PanelSeparator { foreground: PanelStyle.foreground }
+
+  PanelSectionHeader {
+    text: "CLOCK & BAR OVERRIDES"
+    foreground: PanelStyle.foreground
+    fontFamily: PanelStyle.fontFamily
+  }
+
+  SettingChoices {
+    label: "Clock format preset"
+    currentValue: SettingsService.draftClockFormat()
+    options: [
+      { label: "Compact", value: "ddd d MMM h:mm AP" },
+      { label: "Full Date", value: "dddd h:mm AP d MMMM" },
+      { label: "24h Time", value: "HH:mm" }
+    ]
+    onSelectedValue: function(v) { SettingsService.setDraftClockFormat(v) }
+  }
+
+  SettingFontPicker {
+    label: "Bar font family"
+    hint: "Inherits Quickshell General font unless overridden here"
+    currentFamily: SettingsService.draftShellStr(["bar.font-family", "font.bar-family", "font.family"], Style.resolvedFontFamily)
+    overrideKey: "bar.font-family"
+    allowInherit: true
+    onPickedFamily: function(f) { SettingsService.setDraftShellOverride("bar.font-family", f) }
+    onClearedOverride: SettingsService.setDraftShellOverride("bar.font-family", "")
+  }
+
+  SettingSlider {
+    label: "Bar text size"
+    value: SettingsService.draftShellInt(["bar.font-size", "font.body"], Style.font.body)
+    minimum: 9
+    maximum: 20
+    step: 1
+    integer: true
+    suffix: "px"
+    onMovedValue: function(v) { SettingsService.setDraftShellOverride("bar.font-size", Math.round(v)) }
+  }
+
+  SettingSlider {
+    label: "Horizontal bar height"
+    value: SettingsService.draftShellInt(["bar.size-horizontal"], 26)
+    minimum: 20
+    maximum: 44
+    step: 1
+    integer: true
+    suffix: "px"
+    onMovedValue: function(v) { SettingsService.setDraftShellOverride("bar.size-horizontal", Math.round(v)) }
+  }
+
+  SettingSlider {
+    label: "Bar icon size"
+    value: SettingsService.draftShellInt(["bar.icon-font"], 13)
+    minimum: 10
+    maximum: 22
+    step: 1
+    integer: true
+    suffix: "px"
+    onMovedValue: function(v) { SettingsService.setDraftShellOverride("bar.icon-font", Math.round(v)) }
   }
 }

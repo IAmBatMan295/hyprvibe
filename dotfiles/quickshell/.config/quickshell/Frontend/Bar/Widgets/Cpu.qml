@@ -11,6 +11,7 @@ BarWidget {
   readonly property string cpuFrequency: TelemetryService.cpuFrequency
   readonly property string cpuUsage: TelemetryService.cpuUsage
   readonly property bool isArcReactor: BarStyle.cpuStyle === "arc-reactor"
+  readonly property bool _gaugeSuspended: GlitchBus.suspended || root.surfaceSuspended || !root.visible
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -21,7 +22,7 @@ BarWidget {
     ArcReactorGauge {
       ratio: TelemetryService.cpuSpeedRatio
       speedRatio: Math.max(TelemetryService.cpuUsageRatio, TelemetryService.cpuSpeedRatio)
-      suspended: GlitchBus.suspended || !root.visible
+      suspended: root._gaugeSuspended
       normalColor: button.effectiveColor
       urgentColor: button.activeColor
       reticleColor: BarStyle.muted

@@ -23,9 +23,12 @@ class SystemCore : public QObject {
   Q_PROPERTY(QString wifiBandCurrent READ wifiBandCurrent NOTIFY wifiBandUpdated)
   Q_PROPERTY(QString wifiBandSelected READ wifiBandSelected NOTIFY wifiBandUpdated)
   Q_PROPERTY(QStringList wifiBandAvailable READ wifiBandAvailable NOTIFY wifiBandUpdated)
+  Q_PROPERTY(int iconThemeGeneration READ iconThemeGeneration NOTIFY iconThemeChanged)
 
 public:
   explicit SystemCore(QObject* parent = nullptr);
+
+  int iconThemeGeneration() const { return m_iconThemeGeneration; }
 
   bool powerProfileAvailable() const { return m_dbus.powerProfileAvailable(); }
   QString powerProfile() const { return m_dbus.powerProfile(); }
@@ -66,6 +69,8 @@ public:
                                          const QString& password);
 
   // System discovery & safe atomic file helpers
+  Q_INVOKABLE QString syncIconTheme(const QString& iconThemeName = QString(),
+                                    const QString& stateDirPath = QString());
   Q_INVOKABLE QStringList listFontFamilies() const;
   Q_INVOKABLE QString monospaceFontFamily() const;
   Q_INVOKABLE QStringList listThemes(const QString& repoThemesDir,
@@ -101,10 +106,17 @@ signals:
   void wifiBandUpdated();
   void wifiBandSetFinished(bool success, const QString& error);
   void wifiEnterpriseFinished(const QString& ssid, bool success, const QString& error);
+  void iconThemeChanged();
 
 private:
+  int m_iconThemeGeneration = 0;
   uint64_t m_prevCpuTotal = 0;
   uint64_t m_prevCpuIdle = 0;
+  QString m_cachedSysCpuRoot;
+  QStringList m_cpuCurFreqPaths;
+  bool m_cpuPathsCached = false;
+  double m_cachedMinGhz = 0.0;
+  double m_cachedMaxGhz = 0.0;
   QString m_wifiBandCurrent;
   QString m_wifiBandSelected = QStringLiteral("auto");
   QStringList m_wifiBandAvailable;

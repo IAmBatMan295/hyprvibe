@@ -1,13 +1,64 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.Mpris
 import HyprVibeLauncher
+import qs.Backend.Config
 
 // Shared hardware & media telemetry singleton across all monitors.
+// Suspends background pollers during fullscreen games or when the bar is hidden/widget disabled.
 QtObject {
   id: root
+
+  function _hasWidget(widgetId) {
+    var layout = ShellConfig.barConfig && ShellConfig.barConfig.layout ? ShellConfig.barConfig.layout : null
+    if (!layout) return true
+    var regions = ["left", "center", "right"]
+    for (var i = 0; i < regions.length; i++) {
+      var list = layout[regions[i]]
+      if (!Array.isArray(list)) continue
+      for (var j = 0; j < list.length; j++) {
+        var entry = list[j]
+        var id = typeof entry === "string" ? entry : (entry && entry.id ? String(entry.id) : "")
+        if (id === widgetId) return true
+      }
+    }
+    return false
+  }
+
+  readonly property bool hasBacklightWidget: _hasWidget("hyprvibe.backlight")
+  readonly property bool hasCpuWidget: _hasWidget("hyprvibe.cpu")
+  readonly property bool hasMemoryWidget: _hasWidget("hyprvibe.memory")
+  readonly property bool hasMediaWidget: _hasWidget("hyprvibe.media")
+
+  readonly property bool allMonitorsFullscreen: {
+    var mons = Hyprland.monitors ? Hyprland.monitors.values : []
+    if (!mons || mons.length === 0) {
+      return !!(Hyprland.focusedWorkspace && (Hyprland.focusedWorkspace.hasFullscreen || Hyprland.focusedWorkspace.hasfullscreen))
+    }
+    for (var i = 0; i < mons.length; i++) {
+      var ws = mons[i] ? mons[i].activeWorkspace : null
+      if (!ws || !(ws.hasFullscreen || ws.hasfullscreen)) return false
+    }
+    return true
+  }
+
+  readonly property bool telemetrySuspended: ShellConfig.barHidden || allMonitorsFullscreen
+
+  onTelemetrySuspendedChanged: {
+    if (!telemetrySuspended) {
+      if (hasBacklightWidget) refreshBacklight()
+      if (hasCpuWidget) pollCpu()
+      if (hasMemoryWidget) pollMemory()
+      if (hasMediaWidget && !activeMprisPlayer) mediaRefreshTimer.restart()
+    }
+  }
+  onHasBacklightWidgetChanged: if (hasBacklightWidget && !telemetrySuspended) refreshBacklight()
+  onHasCpuWidgetChanged: if (hasCpuWidget && !telemetrySuspended) pollCpu()
+  onHasMemoryWidgetChanged: if (hasMemoryWidget && !telemetrySuspended) pollMemory()
+  onHasMediaWidgetChanged: if (hasMediaWidget && !telemetrySuspended && !activeMprisPlayer) mediaRefreshTimer.restart()
 
   // Backlight
   property bool backlightAvailable: false
@@ -37,7 +88,7 @@ QtObject {
   property Timer blPollTimer: Timer {
     interval: 5000
     repeat: true
-    running: root.backlightAvailable
+    running: !root.telemetrySuspended && root.backlightAvailable && root.hasBacklightWidget
     onTriggered: if (!blHoldoffTimer.running) root.refreshBacklight()
   }
 
@@ -102,7 +153,7 @@ QtObject {
   property Timer cpuPollTimer: Timer {
     interval: 2000
     repeat: true
-    running: true
+    running: !root.telemetrySuspended && root.hasCpuWidget
     triggeredOnStart: true
     onTriggered: root.pollCpu()
   }
@@ -127,7 +178,7 @@ QtObject {
   property Timer memPollTimer: Timer {
     interval: 3000
     repeat: true
-    running: true
+    running: !root.telemetrySuspended && root.hasMemoryWidget
     triggeredOnStart: true
     onTriggered: root.pollMemory()
   }
@@ -196,7 +247,7 @@ QtObject {
   property Timer mediaPollTimer: Timer {
     interval: root.playbackState === "Play" ? 2000 : 5000
     repeat: true
-    running: !root.activeMprisPlayer
+    running: !root.telemetrySuspended && !root.activeMprisPlayer && root.hasMediaWidget
     triggeredOnStart: true
     onTriggered: {
       if (SystemCore.isMpdListening()) {
@@ -214,16 +265,15 @@ QtObject {
     interval: 200
     repeat: false
     onTriggered: {
-      if (!root.activeMprisPlayer && SystemCore.isMpdListening() && !rmpcPollProc.running) {
+      if (!root.telemetrySuspended && !root.activeMprisPlayer && root.hasMediaWidget
+          && SystemCore.isMpdListening() && !rmpcPollProc.running) {
         rmpcPollProc.running = true
       }
     }
   }
 
   Component.onCompleted: {
-    refreshBacklight()
-    pollCpu()
-    pollMemory()
+    if (hasBacklightWidget) refreshBacklight()
   }
 
   function triggerMediaAction(action) {

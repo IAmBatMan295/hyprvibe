@@ -1,0 +1,4 @@
+module qs.Frontend.Polkit
+PolkitDialog 1.0 PolkitDialog.qml
+PolkitOverlay 1.0 PolkitOverlay.qml
+PolkitOverlayWindow 1.0 PolkitOverlayWindow.qml

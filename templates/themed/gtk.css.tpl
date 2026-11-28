@@ -9,6 +9,7 @@
 @define-color accent_fg_color {{ foreground }};
 @define-color headerbar_bg_color {{ dark_background }};
 @define-color headerbar_fg_color {{ foreground }};
+@define-color borders {{ lighter_background }};
 
 /* Standard Selection Tokens */
 @define-color theme_selected_bg_color {{ selection }};
@@ -31,16 +32,41 @@
 @define-color warning_bg_color {{ yellow }};
 @define-color warning_fg_color {{ background }};
 
+/* Selection Highlight */
+selection {
+    background-color: {{ selection }};
+    color: {{ bright_foreground }};
+}
+
+/* Common Controls & Inputs */
 button {
     background-color: {{ lighter_background }};
+    color: {{ foreground }};
+}
+button:hover {
+    border-color: {{ accent }};
 }
 button:checked,
 button:active {
     background-color: {{ selection }};
-    border: 2px solid {{ accent }};
+    border: 1px solid {{ accent }};
+    color: {{ bright_foreground }};
 }
 
-/* Sidebar, Places, TreeView, and ListView High-Contrast Selection */
+entry,
+spinbutton {
+    background-color: {{ dark_background }};
+    color: {{ foreground }};
+    border-color: {{ lighter_background }};
+}
+entry:focus,
+entry:focus-within,
+spinbutton:focus-within {
+    border-color: {{ accent }};
+    outline-color: {{ accent }};
+}
+
+/* Sidebar, Places, TreeView, ListView & Menu Highlights */
 treeview.view:selected,
 treeview.view:selected:focus,
 treeview.view:selected:backdrop,
@@ -60,14 +86,24 @@ placessidebar row:selected:backdrop,
     color: {{ bright_foreground }};
 }
 
-/* Hover feedback for unselected rows */
 treeview.view:hover:not(:selected),
 row:hover:not(:selected),
-placessidebar row:hover:not(:selected) {
+placessidebar row:hover:not(:selected),
+modelbutton:hover,
+menuitem:hover {
     background-color: {{ lighter_background }};
 }
 
-/* Dynamic Accent Theming for Controls (Switches, Sliders, Progress, Tabs) */
+/* Scrollbar Track & Handle */
+scrollbar slider {
+    background-color: alpha({{ muted }}, 0.55);
+}
+scrollbar slider:hover,
+scrollbar slider:active {
+    background-color: {{ accent }};
+}
+
+/* Switches, Sliders & Progress Bars */
 switch:checked {
     background-color: {{ accent }};
     border-color: {{ accent }};
@@ -75,9 +111,8 @@ switch:checked {
 }
 switch:checked > slider,
 switch:checked slider {
-    background-color: {{ background }};
+    background-color: {{ bright_foreground }};
     border: 1px solid {{ accent }};
-    border-radius: 0px;
 }
 
 scale highlight,
@@ -86,27 +121,13 @@ progressbar progress,
 progressbar > trough > progress {
     background-color: {{ accent }};
     border-color: {{ accent }};
-    border-radius: 0px;
 }
 
-/* Force Square Sliders (Kill Diamonds and Circles in GTK3 & GTK4) */
 scale slider,
-scale > trough > slider,
-scale.horizontal.marks-before slider,
-scale.horizontal.marks-after slider,
-scale.vertical.marks-before slider,
-scale.vertical.marks-after slider,
-scale.horizontal.marks-before > trough > slider,
-scale.horizontal.marks-after > trough > slider,
-scale.vertical.marks-before > trough > slider,
-scale.vertical.marks-after > trough > slider {
+scale > trough > slider {
     background-image: none;
     background-color: {{ foreground }};
     border: 2px solid {{ accent }};
-    border-radius: 0px;
-    min-height: 16px;
-    min-width: 16px;
-    margin: -6px;
     box-shadow: none;
 }
 scale slider:hover,
@@ -147,7 +168,6 @@ checkbutton:checked check {
     background-color: {{ accent }};
     border-color: {{ accent }};
     color: {{ background }};
-    border-radius: 0px;
 }
 radio:checked,
 radiobutton:checked radio {

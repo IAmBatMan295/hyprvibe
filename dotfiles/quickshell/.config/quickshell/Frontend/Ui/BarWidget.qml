@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Backend.Config
 
 // Base item every bar widget extends. Codifies the three properties the
@@ -16,11 +17,11 @@ Item {
   property string moduleName: ""
   property var settings: ({})
 
-  // Bar geometry, lifted off the host. Widgets read these constantly to pick
-  // between horizontal/vertical layouts; defining them on the base keeps the
-  // `bar ? bar.x : fallback` ternary out of every widget body.
+  // Bar geometry & power/gaming suspension, lifted off the host & window.
   readonly property bool vertical: bar ? bar.vertical : false
   readonly property int barSize: bar ? bar.barSize : Style.bar.sizeHorizontal
+  readonly property bool surfaceSuspended: (bar && "effectsSuspended" in bar && !!bar.effectsSuspended)
+    || (QsWindow.window && "effectsSuspended" in QsWindow.window && !!QsWindow.window.effectsSuspended)
 
   // Run `method` on every live instance of this widget. An IPC target only
   // ever routes to one handler, but a bar surface exists per monitor, so the

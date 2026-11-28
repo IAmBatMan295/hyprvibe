@@ -136,7 +136,7 @@ DBusEngine::DBusEngine(QObject* parent) : QObject(parent) {
 
   m_nmDebounce.setInterval(120);
   m_nmDebounce.setSingleShot(true);
-  connect(&m_nmDebounce, &QTimer::timeout, this, &DBusEngine::refreshWifiBand);
+  connect(&m_nmDebounce, &QTimer::timeout, this, &DBusEngine::onNmDebounceTimeout);
 }
 
 DBusEngine::~DBusEngine() {
@@ -214,6 +214,10 @@ void DBusEngine::start() {
 
 void DBusEngine::onNmChanged() {
   if (!m_nmDebounce.isActive()) m_nmDebounce.start();
+}
+
+void DBusEngine::onNmDebounceTimeout() {
+  refreshWifiBand(false);
 }
 
 void DBusEngine::refreshPowerProfile() {
@@ -503,7 +507,7 @@ void DBusEngine::cancelBluetoothPair() {
   if (!m_pairingAddress.isEmpty()) finishPair(false, QStringLiteral("Canceled"));
 }
 
-void DBusEngine::refreshWifiBand() {
+void DBusEngine::refreshWifiBand(bool force) {
   if (!m_started) start();
   QDBusConnection bus = QDBusConnection::systemBus();
   if (!bus.isConnected()) return;
@@ -514,10 +518,11 @@ void DBusEngine::refreshWifiBand() {
       QStringLiteral("org.freedesktop.NetworkManager"),
       QStringLiteral("GetAllDevices"));
   auto* w = new QDBusPendingCallWatcher(bus.asyncCall(getDevs), this);
-  connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* call) {
+  connect(w, &QDBusPendingCallWatcher::finished, this, [this, force](QDBusPendingCallWatcher* call) {
     call->deleteLater();
     QDBusPendingReply<QList<QDBusObjectPath>> reply = *call;
     if (reply.isError()) {
+      m_hasWifiSnapshot = false;
       emit wifiBandUpdated(QString(), QStringLiteral("auto"), {});
       return;
     }
@@ -534,12 +539,29 @@ void DBusEngine::refreshWifiBand() {
     }
 
     if (wifiDevPath.isEmpty()) {
+      m_hasWifiSnapshot = true;
+      m_lastWifiDevPath.clear();
+      m_lastActiveApPath.clear();
+      m_lastActiveConnPath.clear();
       emit wifiBandUpdated(QString(), QStringLiteral("auto"), {});
       return;
     }
 
     const QString activeApPath = readDbusProp(wifiDevPath, QStringLiteral("org.freedesktop.NetworkManager.Device.Wireless"), QStringLiteral("ActiveAccessPoint"), bus2).value<QDBusObjectPath>().path();
     const QString activeConnPath = readDbusProp(wifiDevPath, QStringLiteral("org.freedesktop.NetworkManager.Device"), QStringLiteral("ActiveConnection"), bus2).value<QDBusObjectPath>().path();
+
+    // Skip expensive synchronous GetAllAccessPoints scan on idle RSSI/bitrate fluctuations
+    if (!force && m_hasWifiSnapshot &&
+        wifiDevPath == m_lastWifiDevPath &&
+        activeApPath == m_lastActiveApPath &&
+        activeConnPath == m_lastActiveConnPath) {
+      return;
+    }
+
+    m_hasWifiSnapshot = true;
+    m_lastWifiDevPath = wifiDevPath;
+    m_lastActiveApPath = activeApPath;
+    m_lastActiveConnPath = activeConnPath;
 
     QByteArray activeSsid;
     QString currentBand;

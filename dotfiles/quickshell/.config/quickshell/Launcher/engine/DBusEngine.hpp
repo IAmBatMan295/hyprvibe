@@ -37,7 +37,7 @@ public:
   void cancelBluetoothPair();
 
   // NetworkManager Wi-Fi band + Enterprise EAP
-  void refreshWifiBand();
+  void refreshWifiBand(bool force = true);
   void setWifiBand(const QString& targetBand);
   void connectWifiEnterprise(const QString& ssid, const QString& identity, const QString& password);
 
@@ -57,6 +57,7 @@ signals:
 private slots:
   void onPowerProfilePropertiesChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated);
   void onNmChanged();
+  void onNmDebounceTimeout();
 
 private:
   friend class BluezAgentObject;
@@ -70,6 +71,11 @@ private:
   bool m_started = false;
   bool m_powerProfileAvailable = false;
   QString m_powerProfile = QStringLiteral("balanced");
+
+  bool m_hasWifiSnapshot = false;
+  QString m_lastWifiDevPath;
+  QString m_lastActiveApPath;
+  QString m_lastActiveConnPath;
 
   BluezAgentObject* m_agent = nullptr;
   bool m_agentRegistered = false;

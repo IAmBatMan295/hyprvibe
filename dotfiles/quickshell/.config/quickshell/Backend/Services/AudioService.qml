@@ -98,8 +98,14 @@ QtObject {
   }
 
   onSinkChanged: SystemCore.refreshAudioState()
-  onRawAudioSinksChanged: if (rawAudioSinks.length > 0) cachedAudioSinks = rawAudioSinks
-  onRawAudioSourcesChanged: if (rawAudioSources.length > 0) cachedAudioSources = rawAudioSources
+  onRawAudioSinksChanged: {
+    if (rawAudioSinks.length > 0) cachedAudioSinks = rawAudioSinks
+    else if (nodes.length === 0) cachedAudioSinks = []
+  }
+  onRawAudioSourcesChanged: {
+    if (rawAudioSources.length > 0) cachedAudioSources = rawAudioSources
+    else if (nodes.length === 0) cachedAudioSources = []
+  }
   onAudioSinksChanged: scheduleDisplayAudioModelRefresh()
   onAudioSourcesChanged: scheduleDisplayAudioModelRefresh()
   onAudioStreamsChanged: scheduleDisplayAudioModelRefresh()
@@ -217,8 +223,8 @@ QtObject {
   }
 
   property PwObjectTracker sinkTracker: PwObjectTracker { objects: root.candidateSinks }
-  property PwObjectTracker sourceTracker: PwObjectTracker { objects: root.candidateSources }
-  property PwObjectTracker streamTracker: PwObjectTracker { objects: root.audioStreams }
+  property PwObjectTracker sourceTracker: PwObjectTracker { objects: root.panelOpen ? root.candidateSources : [] }
+  property PwObjectTracker streamTracker: PwObjectTracker { objects: root.panelOpen ? root.audioStreams : [] }
 
   property Timer audioModelRefreshTimer: Timer {
     id: audioModelRefreshTimer

@@ -108,6 +108,38 @@ backup_and_prepare_target() {
     return 0
 }
 
+directory_contains_repo_symlink() {
+    local dir_path="$1"
+    local lpath link_dest
+
+    while IFS= read -r -d '' lpath; do
+        link_dest="$(readlink -m "$lpath" 2>/dev/null || true)"
+        if [[ "$link_dest" == "${DOTFILES_DIR}"/* ]]; then
+            return 0
+        fi
+    done < <(find "$dir_path" -type l -print0 2>/dev/null)
+
+    return 1
+}
+
+prepare_package_subtree() {
+    local src_root="$1"
+    local dst_root="$2"
+
+    # Preserve existing --no-folding target directories that already hold stowed repo symlinks
+    # so untracked runtime configs (e.g. user-shell.json, 99-hyprvibe-settings.conf) survive re-runs.
+    if [[ -d "$dst_root" && ! -L "$dst_root" ]] && directory_contains_repo_symlink "$dst_root"; then
+        local src_item rel
+        while IFS= read -r -d '' src_item; do
+            rel="${src_item#"${src_root}"/}"
+            backup_and_prepare_target "${dst_root}/${rel}" || return 1
+        done < <(find "$src_root" -mindepth 1 \( -type f -o -type l \) -print0)
+        return 0
+    fi
+
+    backup_and_prepare_target "$dst_root"
+}
+
 preclean_package_targets() {
     local pkg="$1"
     local pkg_dir="${DOTFILES_DIR}/${pkg}"
@@ -115,14 +147,14 @@ preclean_package_targets() {
     if [[ -d "${pkg_dir}/.config" ]]; then
         local cfg_entry
         while IFS= read -r -d '' cfg_entry; do
-            backup_and_prepare_target "${USER_HOME}/.config/$(basename "$cfg_entry")" || return 1
+            prepare_package_subtree "$cfg_entry" "${USER_HOME}/.config/$(basename "$cfg_entry")" || return 1
         done < <(find "${pkg_dir}/.config" -mindepth 1 -maxdepth 1 -print0)
     fi
 
     if [[ -d "${pkg_dir}/.local/share" ]]; then
         local share_entry
         while IFS= read -r -d '' share_entry; do
-            backup_and_prepare_target "${USER_HOME}/.local/share/$(basename "$share_entry")" || return 1
+            prepare_package_subtree "$share_entry" "${USER_HOME}/.local/share/$(basename "$share_entry")" || return 1
         done < <(find "${pkg_dir}/.local/share" -mindepth 1 -maxdepth 1 -print0)
     fi
 
@@ -167,8 +199,23 @@ main() {
         local _l_so="${DOTFILES_DIR}/quickshell/.config/quickshell/Launcher/HyprVibeLauncher/libhyprvibelauncher.so"
         local _l_bin="${USER_HOME}/.local/bin/hyprvibe-dmenu"
         local _l_src="${DOTFILES_DIR}/quickshell/.config/quickshell/Launcher/engine"
-        if [[ ! -f "$_l_so" || ! -x "$_l_bin" || "${_l_src}/LauncherModel.cpp" -nt "$_l_so" || "${_l_src}/SystemCore.cpp" -nt "$_l_so" || "${_l_src}/SystemCore.hpp" -nt "$_l_so" || "${_l_src}/PulseEngine.cpp" -nt "$_l_so" || "${_l_src}/PulseEngine.hpp" -nt "$_l_so" || "${_l_src}/DBusEngine.cpp" -nt "$_l_so" || "${_l_src}/DBusEngine.hpp" -nt "$_l_so" || "${_l_src}/CMakeLists.txt" -nt "$_l_so" || "${_l_src}/hyprvibe-dmenu.cpp" -nt "$_l_bin" ]]; then
-            USER_HOME="$USER_HOME" "${SCRIPT_DIR}/build-launcher.sh" || log_warn "Launcher C++ build skipped or failed"
+        local _need_build=0 _src_f
+        if [[ ! -f "$_l_so" || ! -x "$_l_bin" ]]; then
+            _need_build=1
+        else
+            for _src_f in "${_l_src}"/*.cpp "${_l_src}"/*.hpp "${_l_src}/CMakeLists.txt"; do
+                [[ -e "$_src_f" ]] || continue
+                if [[ "$_src_f" -nt "$_l_so" || ( "$(basename "$_src_f")" == "hyprvibe-dmenu.cpp" && "$_src_f" -nt "$_l_bin" ) ]]; then
+                    _need_build=1
+                    break
+                fi
+            done
+        fi
+        if (( _need_build == 1 )); then
+            if ! USER_HOME="$USER_HOME" "${SCRIPT_DIR}/build-launcher.sh"; then
+                log_error "Failed to build HyprVibe launcher C++ plugin."
+                return 1
+            fi
         fi
     fi
 

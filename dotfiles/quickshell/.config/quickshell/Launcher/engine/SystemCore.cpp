@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QIcon>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -38,7 +40,7 @@ bool readDoubleFile(const QString& path, double& out) {
   QByteArray raw;
   if (!readSmallFile(path, raw)) return false;
   bool ok = false;
-  const double v = QString::fromUtf8(raw).trimmed().toDouble(&ok);
+  const double v = raw.trimmed().toDouble(&ok);
   if (!ok) return false;
   out = v;
   return true;
@@ -48,7 +50,7 @@ bool readInt64File(const QString& path, qint64& out) {
   QByteArray raw;
   if (!readSmallFile(path, raw)) return false;
   bool ok = false;
-  const qint64 v = QString::fromUtf8(raw).trimmed().toLongLong(&ok);
+  const qint64 v = raw.trimmed().toLongLong(&ok);
   if (!ok) return false;
   out = v;
   return true;
@@ -147,8 +149,55 @@ SystemCore::SystemCore(QObject* parent) : QObject(parent), m_pulse(this), m_dbus
   connect(&m_dbus, &DBusEngine::wifiBandSetFinished, this, &SystemCore::wifiBandSetFinished);
   connect(&m_dbus, &DBusEngine::wifiEnterpriseFinished, this, &SystemCore::wifiEnterpriseFinished);
 
+  syncIconTheme();
   m_pulse.start();
   m_dbus.start();
+}
+
+QString SystemCore::syncIconTheme(const QString& iconThemeName, const QString& stateDirPath) {
+  const QString homeDir = QDir::homePath();
+  QString dataHome = qEnvironmentVariable("XDG_DATA_HOME").trimmed();
+  if (dataHome.isEmpty()) dataHome = homeDir + QStringLiteral("/.local/share");
+  const QString userIconsDir = dataHome + QStringLiteral("/icons");
+
+  QStringList searchPaths = QIcon::themeSearchPaths();
+  if (!searchPaths.contains(userIconsDir)) {
+    searchPaths.prepend(userIconsDir);
+    QIcon::setThemeSearchPaths(searchPaths);
+  }
+
+  QString resolved = iconThemeName.trimmed();
+  if (resolved.isEmpty()) {
+    QString stateDir = stateDirPath.trimmed();
+    if (stateDir.isEmpty()) {
+      QString stateHome = qEnvironmentVariable("XDG_STATE_HOME").trimmed();
+      if (stateHome.isEmpty()) stateHome = homeDir + QStringLiteral("/.local/state");
+      stateDir = stateHome + QStringLiteral("/hyprvibe/current");
+    }
+    const QString iconsFile = stateDir + QStringLiteral("/theme/icons.theme");
+    resolved = readFileText(iconsFile).trimmed();
+  }
+
+  if (resolved.isEmpty()) {
+    QString cfgHome = qEnvironmentVariable("XDG_CONFIG_HOME").trimmed();
+    if (cfgHome.isEmpty()) cfgHome = homeDir + QStringLiteral("/.config");
+    const QString gtkIni = readFileText(cfgHome + QStringLiteral("/gtk-3.0/settings.ini"));
+    static const QRegularExpression gtkIconRe(QStringLiteral("^gtk-icon-theme-name\\s*=\\s*([^\\r\\n]+)"),
+                                              QRegularExpression::MultilineOption);
+    const QRegularExpressionMatch m = gtkIconRe.match(gtkIni);
+    if (m.hasMatch()) resolved = m.captured(1).trimmed();
+  }
+
+  if (resolved.isEmpty()) {
+    resolved = QStringLiteral("YAMIS");
+  }
+
+  if (QIcon::themeName() != resolved) {
+    QIcon::setThemeName(resolved);
+    m_iconThemeGeneration++;
+    emit iconThemeChanged();
+  }
+  return resolved;
 }
 
 void SystemCore::refreshAudioState() { m_pulse.refreshState(); }
@@ -172,51 +221,71 @@ QVariantMap SystemCore::sampleCpu(const QString& procRoot, const QString& sysCpu
   const QString pRoot = procRoot.isEmpty() ? QStringLiteral("/proc") : procRoot;
   const QString sRoot = sysCpuRoot.isEmpty() ? QStringLiteral("/sys/devices/system/cpu/cpufreq") : sysCpuRoot;
 
+  if (!m_cpuPathsCached || sRoot != m_cachedSysCpuRoot) {
+    m_cpuPathsCached = true;
+    m_cachedSysCpuRoot = sRoot;
+    m_cpuCurFreqPaths.clear();
+    m_cachedMinGhz = 0.0;
+    m_cachedMaxGhz = 0.0;
+
+    QDir freqDir(sRoot);
+    if (freqDir.exists()) {
+      const QStringList policies = freqDir.entryList({QStringLiteral("policy*")}, QDir::Dirs | QDir::NoDotAndDotDot);
+      double bestMinKhz = 1e12;
+      double bestMaxKhz = 0.0;
+      for (const QString& pol : policies) {
+        const QString base = sRoot + QLatin1Char('/') + pol;
+        m_cpuCurFreqPaths.append(base + QStringLiteral("/scaling_cur_freq"));
+        double khz = 0.0;
+        if (readDoubleFile(base + QStringLiteral("/cpuinfo_min_freq"), khz) && khz > 0.0) {
+          bestMinKhz = std::min(bestMinKhz, khz);
+        } else if (readDoubleFile(base + QStringLiteral("/scaling_min_freq"), khz) && khz > 0.0) {
+          bestMinKhz = std::min(bestMinKhz, khz);
+        }
+        if (readDoubleFile(base + QStringLiteral("/cpuinfo_max_freq"), khz) && khz > 0.0) {
+          bestMaxKhz = std::max(bestMaxKhz, khz);
+        } else if (readDoubleFile(base + QStringLiteral("/scaling_max_freq"), khz) && khz > 0.0) {
+          bestMaxKhz = std::max(bestMaxKhz, khz);
+        }
+      }
+      if (bestMinKhz < 1e12) m_cachedMinGhz = bestMinKhz / 1000000.0;
+      if (bestMaxKhz > 0.0) m_cachedMaxGhz = bestMaxKhz / 1000000.0;
+    }
+  }
+
   double curSumGhz = 0.0;
   int curCount = 0;
-  double minGhz = 0.0;
-  double maxGhz = 0.0;
-
-  QDir freqDir(sRoot);
-  if (freqDir.exists()) {
-    const QStringList policies = freqDir.entryList({QStringLiteral("policy*")}, QDir::Dirs | QDir::NoDotAndDotDot);
-    double bestMinKhz = 1e12;
-    double bestMaxKhz = 0.0;
-    for (const QString& pol : policies) {
-      const QString base = sRoot + QLatin1Char('/') + pol;
-      double khz = 0.0;
-      if (readDoubleFile(base + QStringLiteral("/scaling_cur_freq"), khz) && khz > 0.0) {
-        curSumGhz += khz / 1000000.0;
-        curCount++;
-      }
-      if (readDoubleFile(base + QStringLiteral("/cpuinfo_min_freq"), khz) && khz > 0.0) {
-        bestMinKhz = std::min(bestMinKhz, khz);
-      } else if (readDoubleFile(base + QStringLiteral("/scaling_min_freq"), khz) && khz > 0.0) {
-        bestMinKhz = std::min(bestMinKhz, khz);
-      }
-      if (readDoubleFile(base + QStringLiteral("/cpuinfo_max_freq"), khz) && khz > 0.0) {
-        bestMaxKhz = std::max(bestMaxKhz, khz);
-      } else if (readDoubleFile(base + QStringLiteral("/scaling_max_freq"), khz) && khz > 0.0) {
-        bestMaxKhz = std::max(bestMaxKhz, khz);
-      }
+  for (const QString& curPath : std::as_const(m_cpuCurFreqPaths)) {
+    double khz = 0.0;
+    if (readDoubleFile(curPath, khz) && khz > 0.0) {
+      curSumGhz += khz / 1000000.0;
+      curCount++;
     }
-    if (bestMinKhz < 1e12) minGhz = bestMinKhz / 1000000.0;
-    if (bestMaxKhz > 0.0) maxGhz = bestMaxKhz / 1000000.0;
   }
+  if (!m_cpuCurFreqPaths.isEmpty() && curCount == 0) {
+    // Invalidate stale policy cache if sysfs cpufreq topology changed
+    m_cpuPathsCached = false;
+  }
+  const double minGhz = m_cachedMinGhz;
+  const double maxGhz = m_cachedMaxGhz;
 
   double curGhz = curCount > 0 ? (curSumGhz / curCount) : 0.0;
   if (curGhz <= 0.0) {
     QByteArray infoRaw;
     if (readSmallFile(pRoot + QStringLiteral("/cpuinfo"), infoRaw)) {
-      const QList<QByteArray> lines = infoRaw.split('\n');
       double mhzSum = 0.0;
       int mhzCount = 0;
-      for (const QByteArray& line : lines) {
+      qsizetype pos = 0;
+      while (pos < infoRaw.size()) {
+        const qsizetype nl = infoRaw.indexOf('\n', pos);
+        const qsizetype end = nl >= 0 ? nl : infoRaw.size();
+        const QByteArrayView line(infoRaw.constData() + pos, end - pos);
+        pos = end + 1;
         if (!line.startsWith("cpu MHz")) continue;
-        const int colon = line.indexOf(':');
+        const qsizetype colon = line.indexOf(':');
         if (colon < 0) continue;
         bool ok = false;
-        const double mhz = line.mid(colon + 1).trimmed().toDouble(&ok);
+        const double mhz = line.sliced(colon + 1).trimmed().toDouble(&ok);
         if (ok && mhz > 0.0) {
           mhzSum += mhz;
           mhzCount++;
@@ -229,14 +298,32 @@ QVariantMap SystemCore::sampleCpu(const QString& procRoot, const QString& sysCpu
   double usageRatio = -1.0;
   QByteArray statRaw;
   if (readSmallFile(pRoot + QStringLiteral("/stat"), statRaw)) {
-    const int nl = statRaw.indexOf('\n');
-    const QString firstLine = QString::fromUtf8(nl > 0 ? statRaw.left(nl) : statRaw).trimmed();
-    if (firstLine.startsWith(QStringLiteral("cpu "))) {
-      const QStringList cols = firstLine.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
-      if (cols.size() >= 9) {
+    const qsizetype nl = statRaw.indexOf('\n');
+    const qsizetype lineLen = nl > 0 ? nl : statRaw.size();
+    const char* p = statRaw.constData();
+    const char* pEnd = p + lineLen;
+    if (lineLen >= 4 && std::strncmp(p, "cpu ", 4) == 0) {
+      p += 4;
+      uint64_t cols[8] = {};
+      int count = 0;
+      while (p < pEnd && count < 8) {
+        while (p < pEnd && (*p == ' ' || *p == '\t')) ++p;
+        if (p >= pEnd) break;
+        uint64_t v = 0;
+        bool hasDigit = false;
+        while (p < pEnd && *p >= '0' && *p <= '9') {
+          v = v * 10ULL + static_cast<uint64_t>(*p - '0');
+          hasDigit = true;
+          ++p;
+        }
+        if (!hasDigit) break;
+        cols[count++] = v;
+        while (p < pEnd && *p != ' ' && *p != '\t') ++p;
+      }
+      if (count >= 8) {
         uint64_t total = 0;
-        for (int i = 1; i <= 8; ++i) total += cols[i].toULongLong();
-        const uint64_t idleAll = cols[4].toULongLong() + cols[5].toULongLong();
+        for (int i = 0; i < 8; ++i) total += cols[i];
+        const uint64_t idleAll = cols[3] + cols[4];
         if (m_prevCpuTotal > 0 && total > m_prevCpuTotal) {
           const double diffTotal = static_cast<double>(total - m_prevCpuTotal);
           const double diffIdle = idleAll >= m_prevCpuIdle ? static_cast<double>(idleAll - m_prevCpuIdle) : 0.0;
@@ -278,14 +365,26 @@ QVariantMap SystemCore::readMemory(const QString& meminfoPath) const {
   double swapTotal = 0.0;
   double swapFree = 0.0;
 
-  const QList<QByteArray> lines = raw.split('\n');
-  for (const QByteArray& line : lines) {
-    const int colon = line.indexOf(':');
+  qsizetype pos = 0;
+  while (pos < raw.size()) {
+    const qsizetype nl = raw.indexOf('\n', pos);
+    const qsizetype end = nl >= 0 ? nl : raw.size();
+    const QByteArrayView line(raw.constData() + pos, end - pos);
+    pos = end + 1;
+
+    const qsizetype colon = line.indexOf(':');
     if (colon <= 0) continue;
-    const QByteArray key = line.left(colon);
-    const QList<QByteArray> rest = line.mid(colon + 1).trimmed().split(' ');
+    const QByteArrayView key = line.first(colon);
+
+    QByteArrayView rest = line.sliced(colon + 1).trimmed();
+    const qsizetype sp = rest.indexOf(' ');
+    if (sp > 0) rest = rest.first(sp);
     if (rest.isEmpty()) continue;
-    const double kb = rest.first().toDouble();
+
+    bool ok = false;
+    const double kb = rest.toDouble(&ok);
+    if (!ok) continue;
+
     if (key == "MemTotal") memTotal = kb;
     else if (key == "MemAvailable") memAvail = kb;
     else if (key == "MemFree") memFree = kb;
@@ -504,8 +603,15 @@ bool SystemCore::isMpdListening(const QString& procNetTcpPath, const QString& ru
   const QString tcpPath = procNetTcpPath.isEmpty() ? QStringLiteral("/proc/net/tcp") : procNetTcpPath;
   QByteArray raw;
   if (readSmallFile(tcpPath, raw)) {
-    // Port 6600 == 0x19C8, LISTEN state == "0A"
-    if (raw.contains(":19C8 ") && raw.contains(" 0A ")) return true;
+    // Port 6600 == 0x19C8, LISTEN state == "0A" must both match on the SAME socket line
+    qsizetype pos = 0;
+    while (pos < raw.size()) {
+      const qsizetype nl = raw.indexOf('\n', pos);
+      const qsizetype end = nl >= 0 ? nl : raw.size();
+      const QByteArrayView line(raw.constData() + pos, end - pos);
+      pos = end + 1;
+      if (line.contains(":19C8 ") && line.contains(" 0A ")) return true;
+    }
   }
   return false;
 }
@@ -573,7 +679,8 @@ QVariantMap SystemCore::parseShellToml(const QString& raw) const {
   if (raw.isEmpty()) return parsed;
 
   static const QRegularExpression secRe(QStringLiteral("^\\[([A-Za-z0-9_.-]+)\\]\\s*(?:#.*)?$"));
-  static const QRegularExpression strRe(QStringLiteral("^([A-Za-z0-9_-]+)\\s*=\\s*[\"']([^\"']+)[\"']\\s*(?:#.*)?$"));
+  static const QRegularExpression dquoteRe(QStringLiteral("^([A-Za-z0-9_-]+)\\s*=\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*(?:#.*)?$"));
+  static const QRegularExpression squoteRe(QStringLiteral("^([A-Za-z0-9_-]+)\\s*=\\s*'([^']*)'\\s*(?:#.*)?$"));
   static const QRegularExpression numRe(QStringLiteral("^([A-Za-z0-9_-]+)\\s*=\\s*(-?\\d+(?:\\.\\d+)?)\\s*(?:#.*)?$"));
   static const QRegularExpression widthRe(QStringLiteral("^([A-Za-z0-9_-]+)\\s*=\\s*(-?\\d+(?:\\.\\d+)?(?:\\s+-?\\d+(?:\\.\\d+)?){1,3})\\s*(?:#.*)?$"));
   static const QRegularExpression bareRe(QStringLiteral("^([A-Za-z0-9_-]+)\\s*=\\s*([A-Za-z][A-Za-z0-9_-]*)\\s*(?:#.*)?$"));
@@ -590,15 +697,29 @@ QVariantMap SystemCore::parseShellToml(const QString& raw) const {
     }
     if (section.isEmpty()) continue;
 
-    QRegularExpressionMatch m = strRe.match(line);
+    QRegularExpressionMatch m = dquoteRe.match(line);
+    if (m.hasMatch()) {
+      const QString rawVal = m.captured(2);
+      QString val;
+      val.reserve(rawVal.size());
+      for (int idx = 0; idx < rawVal.size(); ++idx) {
+        const QChar ch = rawVal.at(idx);
+        if (ch == QLatin1Char('\\') && idx + 1 < rawVal.size()) {
+          val.append(rawVal.at(++idx));
+        } else {
+          val.append(ch);
+        }
+      }
+      parsed.insert(section + QLatin1Char('.') + m.captured(1), val);
+      continue;
+    }
+
+    m = squoteRe.match(line);
     if (!m.hasMatch()) m = numRe.match(line);
     if (!m.hasMatch()) m = widthRe.match(line);
     if (!m.hasMatch()) m = bareRe.match(line);
     if (m.hasMatch()) {
-      QString val = m.captured(2);
-      val.replace(QStringLiteral("\\\\"), QStringLiteral("\\"));
-      val.replace(QStringLiteral("\\\""), QStringLiteral("\""));
-      parsed.insert(section + QLatin1Char('.') + m.captured(1), val);
+      parsed.insert(section + QLatin1Char('.') + m.captured(1), m.captured(2));
     }
   }
   return parsed;

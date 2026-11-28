@@ -89,6 +89,7 @@ exfatprogs
 exiv2
 f2fs-tools
 fcft
+ffmpeg
 ffmpegthumbnailer
 file-roller
 flatpak
@@ -277,6 +278,7 @@ libmpdclient
 libmypaint
 libnautilus-extension
 libnma
+libnotify
 libnvme
 libopenraw
 libpaper
@@ -315,6 +317,7 @@ logrotate
 lsb-release
 lsof
 lsscsi
+lua
 lua51-lpeg
 luajit
 lvm2
@@ -398,8 +401,7 @@ plasma5support
 playerctl
 plocate
 plymouth
-polkit-gnome
-polkit-kde-agent
+polkit
 poppler-data
 poppler-glib
 poppler-qt6

@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import qs.Backend.Config
 import qs.Frontend.Ui
@@ -10,6 +11,9 @@ WidgetButton {
   required property var entry
   readonly property string moduleName: bar ? bar.entryId(entry) : ""
   readonly property var settings: bar ? bar.entrySettings(entry) : ({})
+  readonly property bool surfaceSuspended: (bar && "effectsSuspended" in bar && !!bar.effectsSuspended)
+    || (QsWindow.window && "effectsSuspended" in QsWindow.window && !!QsWindow.window.effectsSuspended)
+  readonly property bool _timerRunning: customPollTimer.running
   property string outputText: ""
   property string outputTooltip: ""
   property bool outputActive: false
@@ -50,8 +54,9 @@ WidgetButton {
   }
 
   Timer {
+    id: customPollTimer
     interval: Math.max(1, Number(customRoot.setting("interval", 5))) * 1000
-    running: String(customRoot.setting("exec", "")) !== ""
+    running: String(customRoot.setting("exec", "")) !== "" && !customRoot.surfaceSuspended
     repeat: true
     triggeredOnStart: true
     onTriggered: if (!customProc.running) customProc.running = true

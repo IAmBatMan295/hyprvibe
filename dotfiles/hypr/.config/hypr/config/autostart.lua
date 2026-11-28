@@ -1,9 +1,7 @@
 hl.on("hyprland.start", function()
     local home = os.getenv("HOME") or ""
     hl.exec_cmd(home .. "/.config/hypr/scripts/wallpaper-changer.sh &")
-    -- hl.exec_cmd("quickshell &")
     hl.exec_cmd("QML_IMPORT_PATH=" .. home .. "/.config/quickshell/Launcher${QML_IMPORT_PATH:+:$QML_IMPORT_PATH} quickshell &")
-    hl.exec_cmd("/usr/lib/polkit-kde-authentication-agent-1 &")
     hl.exec_cmd("hypridle &")
     hl.exec_cmd("dunst &")
     hl.exec_cmd("hyprsunset &")

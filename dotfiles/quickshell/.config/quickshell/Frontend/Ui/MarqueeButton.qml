@@ -24,6 +24,8 @@ Item {
   property real marqueeGap: 36
   property real marqueeSpeed: 42
   property bool pauseOnHover: false
+  property bool suspended: false
+  readonly property bool _marqueeAnimRunning: marqueeAnim.running
   property bool dimmed: false
   property bool concealed: false
   property bool interactive: true
@@ -227,8 +229,9 @@ Item {
       duration: Math.max(500, Math.round(((root.textWidth + root.scaledMarqueeGap) / Math.max(10, root.marqueeSpeed)) * 1000))
       easing.type: Easing.Linear
       loops: Animation.Infinite
-      running: root.visible && root.needsScroll
+      running: root.visible && root.needsScroll && !root.suspended
       paused: root.pauseOnHover && root.hovered
+      onRunningChanged: if (!running) marqueeTrack.x = 0
     }
   }
 

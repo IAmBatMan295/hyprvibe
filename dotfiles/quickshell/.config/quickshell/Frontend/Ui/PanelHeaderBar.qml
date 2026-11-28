@@ -3,8 +3,8 @@ import QtQuick.Layouts
 import qs.Backend.Config
 import qs.Frontend.Styles
 
-// Compact, Launcher-aligned header bar replacing oversized Omarchy hero blocks across all panels.
-// Pairs a tinted accent icon cell, title, and right-aligned action controls.
+// Compact, Launcher-aligned header bar shared across all panels and Settings.
+// Pairs a left-rounded, divider-flush accent icon cell, title, and right-aligned action controls.
 Rectangle {
   id: root
 
@@ -19,38 +19,25 @@ Rectangle {
   height: implicitHeight
   radius: PanelStyle.cornerRadius
   color: PanelStyle.darkBackground
-  border.width: 1
-  border.color: PanelStyle.subtleBorder
 
   RowLayout {
     anchors.fill: parent
+    anchors.margins: 1
     spacing: 0
 
-    Rectangle {
-      id: iconCell
+    LeadingIconCell {
       visible: root.iconText !== ""
-      Layout.preferredWidth: root.implicitHeight
+      Layout.preferredWidth: root.implicitHeight - 2
       Layout.fillHeight: true
-      radius: root.radius
-      color: PanelStyle.selectionFill
-
-      Text {
-        anchors.centerIn: parent
-        textFormat: Text.PlainText
-        text: GlitchBus.panelGlyph(root.iconText)
-        color: PanelStyle.accent
-        opacity: root.iconDimmed ? 0.5 : 1.0
-        font.family: PanelStyle.fontFamily
-        font.pixelSize: PanelStyle.titleSize
-      }
-
-      Rectangle {
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: 1
-        color: PanelStyle.subtleBorder
-      }
+      outerRadius: root.radius
+      borderInset: 1
+      fillColor: PanelStyle.accent
+      dividerWidth: 0
+      iconText: GlitchBus.panelGlyph(root.iconText)
+      iconColor: Qt.rgba(PanelStyle.darkBackground.r, PanelStyle.darkBackground.g, PanelStyle.darkBackground.b, 1.0)
+      iconOpacity: root.iconDimmed ? 0.55 : 1.0
+      fontFamily: PanelStyle.fontFamily
+      fontSize: PanelStyle.titleSize
     }
 
     RowLayout {
@@ -78,5 +65,14 @@ Rectangle {
         spacing: Style.space(6)
       }
     }
+  }
+
+  Rectangle {
+    anchors.fill: parent
+    z: 5
+    color: "transparent"
+    radius: root.radius
+    border.width: 1
+    border.color: PanelStyle.subtleBorder
   }
 }

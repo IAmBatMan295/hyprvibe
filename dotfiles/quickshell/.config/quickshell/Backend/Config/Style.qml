@@ -12,9 +12,16 @@ QtObject {
   property int hyprCornerRadius: 0
   property int cornerRadiusOverride: -1
   readonly property int cornerRadius: cornerRadiusOverride >= 0 ? cornerRadiusOverride : hyprCornerRadius
+  readonly property string dunstOverridePath: Quickshell.env("HOME") + "/.config/dunst/dunstrc.d/99-hyprvibe-settings.conf"
+  property bool _hyprQueriedOnce: false
+  readonly property bool hyprRefreshing: hyprctlBatchProc.running
+  property bool _dunstReloadQueued: false
+  readonly property bool dunstReloading: dunstReloadProc.running
   property int gapsOut: 5
   property int borderSize: 2
   readonly property int windowInnerInset: gapsOut + borderSize
+
+  onCornerRadiusChanged: if (_hyprQueriedOnce) syncDunstCornerRadius(false)
 
   property var styleOverrides: ({})
 
@@ -354,44 +361,59 @@ QtObject {
   }
 
   function refresh() {
-    hyprctlProc.running = true
-    gapsOutProc.running = true
-    borderSizeProc.running = true
+    hyprctlBatchProc.running = true
   }
 
   function scheduleRefresh() {
     refreshTimer.restart()
   }
 
-  function parseIntOptionJson(raw) {
-    try {
-      var json = JSON.parse(raw || "{}")
-      var n = Number(json.int)
-      return (isFinite(n) && n >= 0) ? n : null
-    } catch (e) {
-      return null
+  function syncDunstCornerRadius(forceWrite) {
+    if (!forceWrite && !_hyprQueriedOnce) return
+    var r = Math.max(0, Math.round(Number(root.cornerRadius) || 0))
+    var pb = r > 0 ? Math.min(r, 4) : 0
+    var nextCfg = "[global]\n    corner_radius = " + r + "\n    progress_bar_corner_radius = " + pb + "\n"
+    var prevCfg = SystemCore.readFileText(root.dunstOverridePath)
+    if (prevCfg === nextCfg) return
+    var dir = root.dunstOverridePath.replace(/\/[^\/]+$/, "")
+    SystemCore.ensureDir(dir)
+    if (SystemCore.writeFileAtomic(root.dunstOverridePath, nextCfg)) {
+      if (dunstReloadProc.running) {
+        _dunstReloadQueued = true
+      } else {
+        dunstReloadProc.running = true
+      }
     }
   }
 
-  function applyRoundingJson(raw) {
-    var n = parseIntOptionJson(raw)
-    if (n !== null) hyprCornerRadius = n
-  }
-
-  function applyBorderSizeJson(raw) {
-    var n = parseIntOptionJson(raw)
-    if (n !== null) borderSize = n
-  }
-
-  function applyGapsOutJson(raw) {
-    try {
-      var json = JSON.parse(raw || "{}")
+  function _applyOptionObj(json) {
+    if (!json) return
+    var opt = String(json.option || "")
+    if (opt === "decoration:rounding") {
+      var n = Number(json.int)
+      if (isFinite(n) && n >= 0) hyprCornerRadius = n
+    } else if (opt === "general:border_size") {
+      var b = Number(json.int)
+      if (isFinite(b) && b >= 0) borderSize = b
+    } else if (opt === "general:gaps_out") {
       var css = String(json.css || "")
       var parts = css.match(/-?\d+(?:\.\d+)?/g) || []
-      var n = parts.length > 0 ? Number(parts[0]) : Number(json.int)
-      if (isFinite(n) && n >= 0) gapsOut = Math.max(0, Math.round(n))
-    } catch (e) {
+      var g = parts.length > 0 ? Number(parts[0]) : Number(json.int)
+      if (isFinite(g) && g >= 0) gapsOut = Math.max(0, Math.round(g))
     }
+  }
+
+  function applyHyprBatchJson(raw) {
+    var txt = String(raw || "")
+    var chunks = txt.match(/\{[^{}]*\}/g) || []
+    for (var i = 0; i < chunks.length; i++) {
+      try {
+        _applyOptionObj(JSON.parse(chunks[i]))
+      } catch (e) {
+      }
+    }
+    _hyprQueriedOnce = true
+    syncDunstCornerRadius(false)
   }
 
   function applyShellValues(values) {
@@ -464,30 +486,23 @@ QtObject {
     styleOverrides = styleOut
   }
 
-  property Process hyprctlProc: Process {
-    id: hyprctlProc
-    command: ["hyprctl", "-j", "getoption", "decoration:rounding"]
+  property Process hyprctlBatchProc: Process {
+    id: hyprctlBatchProc
+    command: ["hyprctl", "-j", "--batch", "getoption decoration:rounding; getoption general:gaps_out; getoption general:border_size"]
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.applyRoundingJson(text)
+      onStreamFinished: root.applyHyprBatchJson(text)
     }
   }
 
-  property Process gapsOutProc: Process {
-    id: gapsOutProc
-    command: ["hyprctl", "-j", "getoption", "general:gaps_out"]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: root.applyGapsOutJson(text)
-    }
-  }
-
-  property Process borderSizeProc: Process {
-    id: borderSizeProc
-    command: ["hyprctl", "-j", "getoption", "general:border_size"]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: root.applyBorderSizeJson(text)
+  property Process dunstReloadProc: Process {
+    id: dunstReloadProc
+    command: ["dunstctl", "reload"]
+    onExited: {
+      if (root._dunstReloadQueued) {
+        root._dunstReloadQueued = false
+        dunstReloadProc.running = true
+      }
     }
   }
 

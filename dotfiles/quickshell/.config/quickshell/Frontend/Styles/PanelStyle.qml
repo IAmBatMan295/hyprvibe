@@ -7,12 +7,13 @@ import qs.Backend.Config
 QtObject {
   id: root
 
+  readonly property bool _explicitPanelsAlpha: ThemeStore.shellValues["panels.background-alpha"] !== undefined
   readonly property color _rawBackground: ThemeStore.composedFrom(
     ["panels.background", "popups.background"],
     ["panels.background-alpha", "popups.background-alpha"],
-    ThemeStore.background, 1.0
+    ThemeStore.background, 0.85
   )
-  readonly property color background: _rawBackground.a < 0.999
+  readonly property color background: (_explicitPanelsAlpha || _rawBackground.a < 0.999)
     ? _rawBackground
     : Util.alpha(_rawBackground, 0.85)
   readonly property color _darkBase: Qt.darker(ThemeStore.background, 1.35)

@@ -21,6 +21,7 @@ QtObject {
   property color accent: "#cacccc"
   property color urgent: "#a55555"
   property color muted: "#707880"
+  readonly property int iconThemeGeneration: SystemCore.iconThemeGeneration
 
   property var themeShellValues: ({})
   property var userShellValues: ({})
@@ -162,6 +163,15 @@ QtObject {
     property color selectedText: root.flatColor(root.pick("menu.selected-text", root.accent), root.accent)
     property color selectedBorder: root.composed("menu.selected-border", "menu.selected-border-alpha", root.foreground, 0.0)
   }
+  readonly property QtObject polkit: QtObject {
+    property color background: root.composedFrom(["polkit.background"], ["polkit.background-alpha"], root.background, 1.0)
+    property color text: root.colorFrom(["polkit.text"], root.foreground)
+    property color textError: root.colorFrom(["polkit.text-error"], root.urgent)
+    property color border: root.composedFrom(["polkit.border"], ["polkit.border-alpha"], root.accent, 1.0)
+    property color borderError: root.colorFrom(["polkit.border-error"], root.urgent)
+    property color scrim: root.composedFrom(["polkit.scrim"], ["polkit.scrim-alpha"], root.background, 0.5)
+    property color accent: root.colorFrom(["polkit.accent"], root.accent)
+  }
 
   function loadColors(raw) {
     var lines = String(raw || "").split("\n")
@@ -190,6 +200,7 @@ QtObject {
     if (!loadedForeground && color7Value.length > 0) foreground = color7Value
     if (!foundAccent && color4Value.length > 0) accent = color4Value
     if (!foundMuted) muted = color8Value.length > 0 ? color8Value : foreground
+    SystemCore.syncIconTheme()
   }
 
   function parseShell(raw) {

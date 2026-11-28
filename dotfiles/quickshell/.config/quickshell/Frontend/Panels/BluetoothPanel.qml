@@ -467,7 +467,6 @@ PanelShell {
 
     readonly property color statusColor: {
       if (row.hasCursor) return ThemeStore.accent
-      if (isConnected) return ThemeStore.accent
       if (action !== "" || devState === 3 || dev.pairing === true || row.isPromptOpen) return PanelStyle.foreground
       return PanelStyle.mutedText
     }
@@ -539,11 +538,11 @@ PanelShell {
         Text {
           textFormat: Text.PlainText
           text: GlitchBus.panelText(BluetoothService.deviceLabel(row.dev) || "Device")
-          color: row.hasCursor ? ThemeStore.accent : (row.isConnected ? ThemeStore.accent : PanelStyle.foreground)
+          color: row.hasCursor ? ThemeStore.accent : PanelStyle.foreground
           Behavior on color { ColorAnimation { duration: PanelStyle.hoverColorAnimMs } }
           font.family: PanelStyle.fontFamily
           font.pixelSize: PanelStyle.bodySize
-          font.bold: row.isConnected || row.hasCursor
+          font.bold: row.hasCursor
           elide: Text.ElideRight
           width: parent.width
         }

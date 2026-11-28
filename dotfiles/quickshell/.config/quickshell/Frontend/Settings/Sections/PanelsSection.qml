@@ -5,116 +5,87 @@ import qs.Frontend.Styles
 import qs.Frontend.Ui
 import ".."
 
-// Shared stylesheet settings applying uniformly across Audio, Bluetooth, Network, and Power popups.
+// Staged draft controls shared across Audio, Bluetooth, Network, Battery, and Settings popup cards.
 Column {
   id: root
 
-  width: parent ? parent.width : Style.space(540)
+  width: parent ? parent.width : Style.space(640)
   spacing: Style.space(12)
-
-  PanelSectionHeader {
-    text: "SHARED PANELS STYLE"
-    foreground: PanelStyle.foreground
-    fontFamily: PanelStyle.fontFamily
-  }
 
   Text {
     width: parent.width
     wrapMode: Text.WordWrap
     textFormat: Text.PlainText
-    text: "Changes apply live across Audio, Bluetooth, Network, and Battery popup panels."
+    text: "Applies to Quickshell popup cards only (Audio, Bluetooth, Network, Battery, Settings). Corner radius inherits QUICKSHELL / General."
     color: PanelStyle.mutedText
     font.family: PanelStyle.fontFamily
     font.pixelSize: PanelStyle.captionSize
   }
 
-  SettingFontPicker {
-    label: "Panels font family"
-    currentFamily: PanelStyle.fontFamily
-    overrideKey: "panels.font-family"
-    allowInherit: true
-    onPickedFamily: function(f) { SettingsService.setShellOverride("panels.font-family", f) }
-    onClearedOverride: SettingsService.setShellOverride("panels.font-family", "")
-  }
-
-  SettingSlider {
-    label: "Header title size"
-    value: PanelStyle.titleSize
-    minimum: 11
-    maximum: 24
-    step: 1
-    integer: true
-    suffix: "px"
-    onMovedValue: function(v) { SettingsService.setShellOverride("panels.title-size", Math.round(v)) }
-  }
-
-  SettingSlider {
-    label: "Body & row text size"
-    value: PanelStyle.bodySize
-    minimum: 10
-    maximum: 20
-    step: 1
-    integer: true
-    suffix: "px"
-    onMovedValue: function(v) { SettingsService.setShellOverride("panels.body-size", Math.round(v)) }
+  PanelSectionHeader {
+    text: "PANEL SURFACE"
+    foreground: PanelStyle.foreground
+    fontFamily: PanelStyle.fontFamily
   }
 
   SettingSlider {
     label: "Background opacity"
-    value: SettingsService.effectiveShellReal(["panels.background-alpha", "popups.background-alpha"], 0.85)
+    hint: "Translucent surface alpha behind panels"
+    value: {
+      if ("panels.background-alpha" in (SettingsService.draftShellOverrides || {})) {
+        return SettingsService.draftShellReal(["panels.background-alpha"], 0.85)
+      }
+      var popAlpha = SettingsService.draftShellReal(["popups.background-alpha"], 0.85)
+      return popAlpha < 0.999 ? popAlpha : 0.85
+    }
     minimum: 0.40
     maximum: 1.0
     step: 0.02
     displayScale: 100
     integer: true
     suffix: "%"
-    onMovedValue: function(v) { SettingsService.setShellOverride("panels.background-alpha", Number(v.toFixed(2))) }
-  }
-
-  SettingSlider {
-    label: "Panel corner radius"
-    value: PanelStyle.cornerRadius
-    minimum: 0
-    maximum: 24
-    step: 1
-    integer: true
-    suffix: "px"
-    onMovedValue: function(v) { SettingsService.setShellOverride("panels.border-radius", Math.round(v)) }
+    onMovedValue: function(v) { SettingsService.setDraftShellOverride("panels.background-alpha", Number(v.toFixed(2))) }
   }
 
   SettingSlider {
     label: "Inner padding"
-    value: PanelStyle.padding
+    hint: "Margin inside panel card edges"
+    value: SettingsService.draftShellInt(["panels.padding"], Style.space(12))
     minimum: 6
     maximum: 28
     step: 1
     integer: true
     suffix: "px"
-    onMovedValue: function(v) { SettingsService.setShellOverride("panels.padding", Math.round(v)) }
+    onMovedValue: function(v) { SettingsService.setDraftShellOverride("panels.padding", Math.round(v)) }
+  }
+
+  PanelSeparator { foreground: PanelStyle.foreground }
+
+  PanelSectionHeader {
+    text: "VIEWPORT & TYPOGRAPHY"
+    foreground: PanelStyle.foreground
+    fontFamily: PanelStyle.fontFamily
   }
 
   SettingSlider {
     label: "Max scroll viewport height"
-    value: PanelStyle.maxContentHeight
+    hint: "Maximum list height before popup panels begin scrolling"
+    value: SettingsService.draftShellInt(["panels.max-height"], Style.space(520))
     minimum: 320
     maximum: 820
     step: 20
     integer: true
     suffix: "px"
-    onMovedValue: function(v) { SettingsService.setShellOverride("panels.max-height", Math.round(v)) }
+    onMovedValue: function(v) { SettingsService.setDraftShellOverride("panels.max-height", Math.round(v)) }
   }
 
-  PanelSeparator { foreground: PanelStyle.foreground }
-
-  Row {
-    anchors.right: parent.right
-    Button {
-      text: "Reset Panels Style"
-      bordered: true
-      foreground: PanelStyle.urgent
-      fontFamily: PanelStyle.fontFamily
-      fontSize: PanelStyle.captionSize
-      onClicked: SettingsService.resetShellPrefix("panels.")
-    }
+  SettingFontPicker {
+    label: "Panels font family"
+    hint: "Inherits Quickshell General font unless overridden here"
+    currentFamily: SettingsService.draftShellStr(["panels.font-family", "font.panels-family", "font.family"], Style.resolvedFontFamily)
+    overrideKey: "panels.font-family"
+    allowInherit: true
+    onPickedFamily: function(f) { SettingsService.setDraftShellOverride("panels.font-family", f) }
+    onClearedOverride: SettingsService.setDraftShellOverride("panels.font-family", "")
   }
 }

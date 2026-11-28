@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -84,24 +85,30 @@ int main(int argc, char** argv) {
   assert(bat.value("cycles").toString() == "42");
   assert(bat.value("threshold").toString() == "55-80%");
 
-  // 5. MPD socket /proc/net/tcp gate
+  // 5. MPD socket /proc/net/tcp gate (must match port & LISTEN on SAME socket line)
   writeText(root + "/tcp_idle", "  0: 00000000:0016 00000000:0000 0A 0:0 0:0 0 0 0 1 1 0 0\n");
   assert(!core.isMpdListening(root + "/tcp_idle", root + "/rt_none"));
+  writeText(root + "/tcp_split",
+            "  0: 0100007F:19C8 00000000:0000 06 0:0 0:0 0 0 0 1 1 0 0\n"
+            "  1: 00000000:0016 00000000:0000 0A 0:0 0:0 0 0 0 1 1 0 0\n");
+  assert(!core.isMpdListening(root + "/tcp_split", root + "/rt_none"));
   writeText(root + "/tcp_mpd", "  0: 0100007F:19C8 00000000:0000 0A 0:0 0:0 0 0 0 1 1 0 0\n");
   assert(core.isMpdListening(root + "/tcp_mpd", root + "/rt_none"));
 
   // 6. TOML round-trip
   const QVariantMap vals = {
-    {"font.family", QString("JetBrainsMono Nerd Font")},
+    {"font.family", QString("JetBrainsMono \"Custom\"\\Slab")},
     {"font.base-size", 15},
+    {"corner.radius", 0},
     {"effects.animations", false},
     {"launcher.anchor", QString("top")},
     {"launcher.width", 440}
   };
   const QString toml = core.renderShellToml(vals);
   const QVariantMap parsed = core.parseShellToml(toml);
-  assert(parsed.value("font.family").toString() == "JetBrainsMono Nerd Font");
+  assert(parsed.value("font.family").toString() == "JetBrainsMono \"Custom\"\\Slab");
   assert(parsed.value("font.base-size").toString() == "15");
+  assert(parsed.value("corner.radius").toString() == "0");
   assert(parsed.value("effects.animations").toString() == "false");
   assert(parsed.value("launcher.anchor").toString() == "top");
   assert(parsed.value("launcher.width").toString() == "440");
@@ -218,6 +225,15 @@ int main(int argc, char** argv) {
   PulseEngine pulse;
   assert(pulse.metaObject()->indexOfMethod("refreshState()") >= 0 || pulse.metaObject()->indexOfSlot("scheduleRefresh()") >= 0);
   assert(pulse.metaObject()->indexOfSlot("applySnapshot(QString,QVariantMap)") >= 0);
+
+  // 11. SystemCore icon theme sync resolves theme/icons.theme -> YAMIS and updates QIcon::themeName()
+  writeText(root + "/iconstate/theme/icons.theme", "YAMIS\n");
+  const QString appliedIcon = core.syncIconTheme(QString(), root + "/iconstate");
+  assert(appliedIcon == QStringLiteral("YAMIS"));
+  assert(QIcon::themeName() == QStringLiteral("YAMIS"));
+  const QString explicitIcon = core.syncIconTheme(QStringLiteral("Adwaita"), root + "/iconstate");
+  assert(explicitIcon == QStringLiteral("Adwaita"));
+  assert(QIcon::themeName() == QStringLiteral("Adwaita"));
 
   std::printf("hyprvibe-core-tests: ALL ASSERTIONS PASSED\n");
   return 0;

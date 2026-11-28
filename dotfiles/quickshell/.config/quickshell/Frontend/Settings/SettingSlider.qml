@@ -3,7 +3,7 @@ import qs.Backend.Config
 import qs.Frontend.Styles
 import qs.Frontend.Ui
 
-// Labeled slider with live numeric readout backed by PanelSlider.
+// Labeled slider sizing proportionally to available row width cleanly.
 SettingRow {
   id: root
 
@@ -18,14 +18,19 @@ SettingRow {
 
   signal movedValue(real val)
 
-  controlWidth: Style.space(230)
+  readonly property int readoutWidth: Style.space(52)
+  readonly property int trackWidth: root.stacked
+    ? Math.max(Style.space(120), Math.round(root.width - readoutWidth - Style.space(10)))
+    : Math.min(Style.space(220), Math.max(Style.space(110), Math.round(root.width * 0.34)))
+
+  controlWidth: trackWidth + Style.space(10) + readoutWidth
 
   Row {
     spacing: Style.space(10)
 
     PanelSlider {
       id: slider
-      width: Style.space(170)
+      width: root.trackWidth
       anchors.verticalCenter: parent.verticalCenter
       minimum: root.minimum
       maximum: root.maximum
@@ -38,7 +43,7 @@ SettingRow {
     }
 
     Text {
-      width: Style.space(50)
+      width: root.readoutWidth
       anchors.verticalCenter: parent.verticalCenter
       horizontalAlignment: Text.AlignRight
       textFormat: Text.PlainText

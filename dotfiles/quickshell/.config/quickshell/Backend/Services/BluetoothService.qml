@@ -44,6 +44,7 @@ QtObject {
   }
 
   readonly property var connectedRows: {
+    if (!root.panelOpen) return []
     var rows = []
     for (var i = 0; i < connectedDevices.length; i++)
       rows.push(Model.deviceRow(connectedDevices[i]))
@@ -51,6 +52,7 @@ QtObject {
   }
 
   readonly property var scrollRows: {
+    if (!root.panelOpen) return []
     var rows = []
     for (var k = 0; k < knownDevices.length; k++)
       rows.push({ dev: Model.deviceRow(knownDevices[k]), section: "known", indexInSection: k })

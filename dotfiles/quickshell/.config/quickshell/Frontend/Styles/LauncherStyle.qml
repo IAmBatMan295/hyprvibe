@@ -7,12 +7,14 @@ import qs.Backend.Config
 QtObject {
   id: root
 
+  readonly property bool _explicitLauncherAlpha: ThemeStore.shellValues["launcher.background-alpha"] !== undefined
+  readonly property int iconThemeGeneration: ThemeStore.iconThemeGeneration
   readonly property color _rawBg: ThemeStore.composedFrom(
     ["launcher.background", "popups.background"],
     ["launcher.background-alpha", "popups.background-alpha"],
-    ThemeStore.background, 1.0
+    ThemeStore.background, 0.85
   )
-  readonly property color _effBg: _rawBg.a < 0.999 ? _rawBg : Util.alpha(_rawBg, 0.85)
+  readonly property color _effBg: (_explicitLauncherAlpha || _rawBg.a < 0.999) ? _rawBg : Util.alpha(_rawBg, 0.85)
   readonly property color _darkBase: Qt.darker(ThemeStore.background, 1.35)
 
   readonly property var palette: ({
@@ -85,10 +87,10 @@ QtObject {
       showPrompt: true, showFooter: false, centerText: false, allowCustom: false, sort: false
     },
     theme: {
-      prompt: "Theme", placeholder: "Filter themes...",
-      width: 350, lines: 6, rowHeight: 44,
-      showSearch: true, showNumbers: false, showIcons: false, showSubtext: false,
-      showPrompt: true, centerText: true, allowCustom: false, sort: true
+      prompt: " ", placeholder: "Filter themes...",
+      width: 360, lines: 5, rowHeight: 44,
+      showSearch: true, showNumbers: true, showIcons: false, showSubtext: false,
+      showPrompt: true, centerText: false, allowCustom: false, sort: true
     },
     compact: {
       prompt: "❯", placeholder: "Type to filter...",
@@ -109,7 +111,7 @@ QtObject {
     var sec = "launcher." + name
 
     var animStyle = Style.effects.animations
-      ? ThemeStore.valStr([sec + ".animation", "effects.launcher-animation", "launcher.animation"], "none").toLowerCase()
+      ? ThemeStore.valStr([sec + ".animation", "launcher.animation", "effects.launcher-animation"], "none").toLowerCase()
       : "none"
 
     var defaultAnchor = ThemeStore.valStr([sec + ".anchor", "launcher.anchor"], "center")

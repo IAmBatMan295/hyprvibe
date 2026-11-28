@@ -51,6 +51,16 @@ load_colors_file() {
     [[ -n "${THEME_COLORS[muted]:-}" ]] || THEME_COLORS[muted]="${THEME_COLORS[dark_foreground]}"
     [[ -n "${THEME_COLORS[black]:-}" ]] || THEME_COLORS[black]="#000000"
     [[ -n "${THEME_COLORS[white]:-}" ]] || THEME_COLORS[white]="#ffffff"
+    [[ -n "${THEME_COLORS[red]:-}" ]] || THEME_COLORS[red]="#cc241d"
+    [[ -n "${THEME_COLORS[green]:-}" ]] || THEME_COLORS[green]="#98971a"
+    [[ -n "${THEME_COLORS[yellow]:-}" ]] || THEME_COLORS[yellow]="#d79921"
+    [[ -n "${THEME_COLORS[blue]:-}" ]] || THEME_COLORS[blue]="${THEME_COLORS[accent]}"
+    [[ -n "${THEME_COLORS[magenta]:-}" ]] || THEME_COLORS[magenta]="#b16286"
+    [[ -n "${THEME_COLORS[cyan]:-}" ]] || THEME_COLORS[cyan]="#689d6a"
+    [[ -n "${THEME_COLORS[dark_background]:-}" ]] || THEME_COLORS[dark_background]="${THEME_COLORS[darker_background]:-${THEME_COLORS[background]}}"
+    [[ -n "${THEME_COLORS[darker_background]:-}" ]] || THEME_COLORS[darker_background]="${THEME_COLORS[dark_background]}"
+    [[ -n "${THEME_COLORS[light_foreground]:-}" ]] || THEME_COLORS[light_foreground]="${THEME_COLORS[foreground]}"
+    [[ -n "${THEME_COLORS[bright_foreground]:-}" ]] || THEME_COLORS[bright_foreground]="${THEME_COLORS[foreground]}"
 
     # ANSI mappings
     [[ -n "${THEME_COLORS[color0]:-}" ]] || THEME_COLORS[color0]="${THEME_COLORS[black]}"

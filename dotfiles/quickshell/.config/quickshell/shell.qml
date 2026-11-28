@@ -6,16 +6,17 @@ import Quickshell.Io
 import qs.Backend.Config
 import qs.Backend.Services
 import qs.Frontend.Bar
+import qs.Frontend.Polkit
 import "Launcher"
 
 // Thin composition root wiring Backend singletons, Frontend Bar/Widgets/Panels,
-// single-process LauncherHost, and centralized monitor-safe IPC targets.
+// single-process LauncherHost, native PolkitOverlay, and centralized monitor-safe IPC targets.
 ShellRoot {
   id: shell
 
   readonly property alias bar: mainBar
   property bool settingsOpen: false
-  property string settingsTab: "theme"
+  property string settingsTab: "global_theme"
 
   WidgetRegistry {
     id: widgetRegistry
@@ -30,6 +31,10 @@ ShellRoot {
     id: launcher
   }
 
+  PolkitOverlay {
+    id: polkitOverlay
+  }
+
   Loader {
     id: settingsLoader
     active: shell.settingsOpen
@@ -37,7 +42,7 @@ ShellRoot {
     onLoaded: {
       if (item) {
         item.open = Qt.binding(function() { return shell.settingsOpen })
-        item.activeTab = shell.settingsTab
+        item.selectSection(shell.settingsTab)
         item.closeRequested.connect(function() { shell.settingsOpen = false })
       }
     }
@@ -139,8 +144,20 @@ ShellRoot {
     function toggle(): void { shell.settingsOpen = !shell.settingsOpen }
     function openTab(tab: string): void {
       if (tab) shell.settingsTab = tab
-      if (settingsLoader.item && tab) settingsLoader.item.activeTab = tab
+      if (settingsLoader.item && tab) settingsLoader.item.selectSection(tab)
       shell.settingsOpen = true
+    }
+  }
+
+  IpcHandler {
+    target: "hyprvibe.polkit"
+
+    function status(): string {
+      return JSON.stringify({
+        registered: polkitOverlay.registered,
+        active: polkitOverlay.active,
+        dialogLoaded: polkitOverlay.dialogLoaded
+      })
     }
   }
 

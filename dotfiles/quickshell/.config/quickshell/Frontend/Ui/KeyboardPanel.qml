@@ -455,6 +455,8 @@ PanelWindow {
 
   // --- card ----------------------------------------------------------------
 
+  readonly property bool _cardLayerEnabled: card.layer.enabled
+
   BorderSurface {
     id: card
     x: root.cardOrigin.x
@@ -468,7 +470,7 @@ PanelWindow {
     padding: root.padding
     radius: PanelStyle.cornerRadius
     opacity: root.open ? 1.0 : 0
-    layer.enabled: card.opacity < 1.0
+    layer.enabled: root.visible && card.opacity < 1.0
 
     Behavior on y {
       enabled: !root.popoutSwitchClosing

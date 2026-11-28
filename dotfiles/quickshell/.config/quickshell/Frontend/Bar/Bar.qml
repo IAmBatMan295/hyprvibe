@@ -496,6 +496,17 @@ Item {
 
   Component.onCompleted: applyBarConfig()
 
+  Connections {
+    target: ShellConfig
+    function onBeforeBarLayoutPersist() {
+      root.clearTooltip()
+      if (root.activePopout) {
+        if ("closeForPopoutSwitch" in root.activePopout) root.activePopout.closeForPopoutSwitch()
+        else if ("close" in root.activePopout) root.activePopout.close()
+      }
+    }
+  }
+
   Variants {
     model: Quickshell.screens
 

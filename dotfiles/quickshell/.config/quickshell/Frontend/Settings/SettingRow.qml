@@ -1,8 +1,9 @@
 import QtQuick
+import QtQuick.Layouts
 import qs.Backend.Config
 import qs.Frontend.Styles
 
-// Standard two-column labeled setting row shared across all Settings sections.
+// Responsive two-column labeled setting row that stacks cleanly on narrow windows.
 Item {
   id: root
 
@@ -11,45 +12,56 @@ Item {
   property int controlWidth: 0
   default property alias control: controlSlot.children
 
-  width: parent ? parent.width : Style.space(520)
-  implicitHeight: Math.max(labelCol.implicitHeight, controlSlot.implicitHeight) + Style.space(8)
+  readonly property bool stacked: root.width > 0 && root.width < Style.space(420)
 
-  Column {
-    id: labelCol
+  width: parent ? parent.width : Style.space(640)
+  implicitHeight: rowGrid.implicitHeight + Style.space(4)
+
+  GridLayout {
+    id: rowGrid
     anchors.left: parent.left
-    anchors.right: controlSlot.left
-    anchors.rightMargin: Style.space(12)
-    anchors.verticalCenter: parent.verticalCenter
-    spacing: Style.space(2)
-
-    Text {
-      textFormat: Text.PlainText
-      text: root.label
-      color: PanelStyle.foreground
-      font.family: PanelStyle.fontFamily
-      font.pixelSize: PanelStyle.bodySize
-      font.bold: true
-      elide: Text.ElideRight
-      width: parent.width
-    }
-
-    Text {
-      visible: root.hint !== ""
-      textFormat: Text.PlainText
-      text: root.hint
-      color: PanelStyle.mutedText
-      font.family: PanelStyle.fontFamily
-      font.pixelSize: PanelStyle.captionSize
-      wrapMode: Text.WordWrap
-      width: parent.width
-    }
-  }
-
-  Item {
-    id: controlSlot
     anchors.right: parent.right
     anchors.verticalCenter: parent.verticalCenter
-    implicitWidth: root.controlWidth > 0 ? root.controlWidth : childrenRect.width
-    implicitHeight: childrenRect.height
+    columns: root.stacked ? 1 : 2
+    columnSpacing: Style.space(14)
+    rowSpacing: Style.space(6)
+
+    Column {
+      Layout.fillWidth: true
+      Layout.minimumWidth: root.stacked ? 0 : Style.space(140)
+      Layout.alignment: Qt.AlignVCenter
+      spacing: Style.space(2)
+
+      Text {
+        textFormat: Text.PlainText
+        text: root.label
+        color: PanelStyle.foreground
+        font.family: PanelStyle.fontFamily
+        font.pixelSize: PanelStyle.bodySize
+        font.bold: true
+        elide: Text.ElideRight
+        width: parent.width
+      }
+
+      Text {
+        visible: root.hint !== ""
+        textFormat: Text.PlainText
+        text: root.hint
+        color: PanelStyle.mutedText
+        font.family: PanelStyle.fontFamily
+        font.pixelSize: PanelStyle.captionSize
+        wrapMode: Text.WordWrap
+        width: parent.width
+      }
+    }
+
+    Item {
+      id: controlSlot
+      readonly property int maxCtrlW: root.stacked ? Math.max(0, Math.round(rowGrid.width)) : Math.max(0, Math.round(rowGrid.width * 0.56))
+      Layout.alignment: root.stacked ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
+      Layout.maximumWidth: maxCtrlW
+      implicitWidth: root.controlWidth > 0 ? Math.min(root.controlWidth, maxCtrlW) : Math.min(childrenRect.width, maxCtrlW)
+      implicitHeight: childrenRect.height
+    }
   }
 }

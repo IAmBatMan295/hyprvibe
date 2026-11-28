@@ -52,6 +52,7 @@ QtObject {
                                    : builtinShellConfig.bar
 
   property bool barHidden: false
+  signal beforeBarLayoutPersist()
 
   function deepMerge(base, override) {
     if (!Util.isPlainObject(base)) return Util.cloneJson(override)

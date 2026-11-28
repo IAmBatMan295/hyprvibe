@@ -31,35 +31,23 @@ Rectangle {
   height: implicitHeight
   radius: PanelStyle.cornerRadius
   color: PanelStyle.darkBackground
-  border.width: 1
-  border.color: input.activeFocus ? PanelStyle.accent : PanelStyle.subtleBorder
 
   RowLayout {
     anchors.fill: parent
+    anchors.margins: 1
     spacing: 0
 
-    Rectangle {
+    LeadingIconCell {
       Layout.preferredWidth: Math.max(Style.space(30), root.implicitHeight - 2)
       Layout.fillHeight: true
-      radius: root.radius
-      color: input.activeFocus ? PanelStyle.selectionFill : PanelStyle.activeFill
-
-      Text {
-        anchors.centerIn: parent
-        textFormat: Text.PlainText
-        text: root.promptIcon
-        color: input.activeFocus ? PanelStyle.accent : PanelStyle.mutedText
-        font.family: PanelStyle.fontFamily
-        font.pixelSize: PanelStyle.smallSize
-      }
-
-      Rectangle {
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: 1
-        color: PanelStyle.subtleBorder
-      }
+      outerRadius: root.radius
+      borderInset: 1
+      fillColor: PanelStyle.accent
+      dividerWidth: 0
+      iconText: root.promptIcon
+      iconColor: Qt.rgba(PanelStyle.darkBackground.r, PanelStyle.darkBackground.g, PanelStyle.darkBackground.b, 1.0)
+      fontFamily: PanelStyle.fontFamily
+      fontSize: PanelStyle.smallSize
     }
 
     TextInput {
@@ -131,5 +119,14 @@ Rectangle {
         }
       }
     }
+  }
+
+  Rectangle {
+    anchors.fill: parent
+    z: 5
+    color: "transparent"
+    radius: root.radius
+    border.width: 1
+    border.color: input.activeFocus ? PanelStyle.accent : PanelStyle.subtleBorder
   }
 }

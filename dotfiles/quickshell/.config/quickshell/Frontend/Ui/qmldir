@@ -12,6 +12,7 @@ CursorSurface 1.0 CursorSurface.qml
 DataGlitchEffect 1.0 DataGlitchEffect.qml
 singleton GlitchBus 1.0 GlitchBus.qml
 KeyboardPanel 1.0 KeyboardPanel.qml
+LeadingIconCell 1.0 LeadingIconCell.qml
 MarqueeButton 1.0 MarqueeButton.qml
 OpticalGlyph 1.0 OpticalGlyph.qml
 PanelActionButton 1.0 PanelActionButton.qml

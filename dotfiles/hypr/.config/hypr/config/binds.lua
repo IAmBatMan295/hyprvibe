@@ -86,6 +86,7 @@ end)
 local overlay_namespaces = {
 	["hyprvibe-launcher"] = true,
 	["hyprvibe-settings"] = true,
+	["hyprvibe-polkit"] = true,
 }
 
 local function has_active_overlay_layer(excluding)

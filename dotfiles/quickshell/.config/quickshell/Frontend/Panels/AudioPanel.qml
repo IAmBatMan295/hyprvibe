@@ -531,7 +531,7 @@ PanelShell {
       Text {
         textFormat: Text.PlainText
         text: GlitchBus.panelGlyph(AudioService.sinkGlyph(sinkRow.node))
-        color: sinkRow.hasCursor ? ThemeStore.accent : (sinkRow.isActive ? ThemeStore.accent : PanelStyle.foreground)
+        color: sinkRow.hasCursor ? ThemeStore.accent : PanelStyle.foreground
         Behavior on color { ColorAnimation { duration: PanelStyle.hoverColorAnimMs } }
         font.family: PanelStyle.fontFamily
         font.pixelSize: PanelStyle.titleSize
@@ -543,11 +543,11 @@ PanelShell {
       Text {
         textFormat: Text.PlainText
         text: GlitchBus.panelText(AudioService.nodeLabel(sinkRow.node))
-        color: sinkRow.hasCursor ? ThemeStore.accent : (sinkRow.isActive ? ThemeStore.accent : PanelStyle.foreground)
+        color: sinkRow.hasCursor ? ThemeStore.accent : PanelStyle.foreground
         Behavior on color { ColorAnimation { duration: PanelStyle.hoverColorAnimMs } }
         font.family: PanelStyle.fontFamily
         font.pixelSize: PanelStyle.bodySize
-        font.bold: sinkRow.isActive || sinkRow.hasCursor
+        font.bold: sinkRow.hasCursor
         elide: Text.ElideRight
         width: parent.width - Style.space(22) - Style.space(16)
         anchors.verticalCenter: parent.verticalCenter
@@ -594,7 +594,7 @@ PanelShell {
       Text {
         textFormat: Text.PlainText
         text: GlitchBus.panelGlyph(AudioService.sourceGlyph(sourceRow.node))
-        color: sourceRow.hasCursor ? ThemeStore.accent : (sourceRow.isActive ? ThemeStore.accent : PanelStyle.foreground)
+        color: sourceRow.hasCursor ? ThemeStore.accent : PanelStyle.foreground
         Behavior on color { ColorAnimation { duration: PanelStyle.hoverColorAnimMs } }
         font.family: PanelStyle.fontFamily
         font.pixelSize: PanelStyle.titleSize
@@ -606,11 +606,11 @@ PanelShell {
       Text {
         textFormat: Text.PlainText
         text: GlitchBus.panelText(AudioService.nodeLabel(sourceRow.node))
-        color: sourceRow.hasCursor ? ThemeStore.accent : (sourceRow.isActive ? ThemeStore.accent : PanelStyle.foreground)
+        color: sourceRow.hasCursor ? ThemeStore.accent : PanelStyle.foreground
         Behavior on color { ColorAnimation { duration: PanelStyle.hoverColorAnimMs } }
         font.family: PanelStyle.fontFamily
         font.pixelSize: PanelStyle.bodySize
-        font.bold: sourceRow.isActive || sourceRow.hasCursor
+        font.bold: sourceRow.hasCursor
         elide: Text.ElideRight
         width: parent.width - Style.space(22) - Style.space(16)
         anchors.verticalCenter: parent.verticalCenter

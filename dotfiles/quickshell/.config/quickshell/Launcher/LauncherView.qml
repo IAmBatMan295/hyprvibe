@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell
 import qs.Frontend.Styles
 import qs.Frontend.Ui
@@ -71,7 +72,30 @@ Rectangle {
   readonly property int searchAreaHeight: root.showSearch ? Math.max(40, root.fontBaseSize + 28) : 0
   readonly property int searchSepHeight: root.showSearch ? 14 : 0
   readonly property int headerOnlyHeight: (!root.showSearch && root.showPrompt && root.promptText.length > 0) ? 48 : 0
-  readonly property int footerAreaHeight: root.showFooter ? 30 : 0
+  readonly property int footerAreaHeight: root.showFooter ? 32 : 0
+
+  component HorizontalDivider: Item {
+    id: divItem
+    property bool shown: true
+    visible: shown
+    Layout.fillWidth: true
+    Layout.preferredHeight: shown ? 14 : 0
+
+    readonly property real dpr: Math.max(1.0, Screen.devicePixelRatio || 1.0)
+    readonly property real linePx: Math.max(1, Math.round(2 * dpr)) / dpr
+
+    Rectangle {
+      x: 0
+      y: {
+        const raw = rootColumn.y + divItem.y + (divItem.height - height) * 0.5
+        return (Math.round(raw * divItem.dpr) / divItem.dpr) - rootColumn.y - divItem.y
+      }
+      width: parent.width
+      height: divItem.linePx
+      antialiasing: false
+      color: Qt.rgba(root.colAccent.r, root.colAccent.g, root.colAccent.b, 0.48)
+    }
+  }
 
   width: root.cardWidth
   height: 32 + root.searchAreaHeight + root.searchSepHeight + root.headerOnlyHeight
@@ -256,48 +280,38 @@ Rectangle {
   Keys.onPressed: event => root.handleKey(event)
 
   ColumnLayout {
+    id: rootColumn
     anchors.fill: parent
     anchors.margins: 16
     spacing: 0
 
     Rectangle {
+      id: searchBox
       visible: root.showSearch
       Layout.fillWidth: true
       Layout.preferredHeight: root.searchAreaHeight
       radius: root.borderRadius > 0 ? Math.max(2, root.borderRadius - 2) : 0
       color: root.colDark
-      border.width: 2
-      border.color: searchInput.activeFocus ? root.colAccent : root.colSelection
 
       RowLayout {
         anchors.fill: parent
+        anchors.margins: 2
         spacing: 0
 
-        Rectangle {
+        LeadingIconCell {
+          id: promptCell
           visible: root.showPrompt && root.promptText.length > 0
-          Layout.preferredHeight: root.searchAreaHeight - 4
-          Layout.preferredWidth: Math.max(root.searchAreaHeight - 4, promptLabel.implicitWidth + 16)
-          radius: root.borderRadius > 0 ? Math.max(1, root.borderRadius - 3) : 0
-          color: root.colSelection
-
-          Text {
-            id: promptLabel
-            anchors.centerIn: parent
-            text: root.promptText
-            textFormat: Text.PlainText
-            color: root.colAccent
-            font.family: root.fontFamily
-            font.pixelSize: Math.max(10, root.fontBaseSize)
-            font.bold: true
-          }
-
-          Rectangle {
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: 2
-            color: root.colSelection
-          }
+          Layout.fillHeight: true
+          Layout.preferredWidth: Math.max(root.searchAreaHeight - 4, promptCell.glyphImplicitWidth + 16)
+          outerRadius: searchBox.radius
+          borderInset: 2
+          fillColor: root.colAccent
+          dividerWidth: 0
+          iconText: root.promptText
+          iconColor: Qt.rgba(root.colDark.r, root.colDark.g, root.colDark.b, 1.0)
+          fontFamily: root.fontFamily
+          fontSize: Math.max(10, root.fontBaseSize)
+          fontBold: true
         }
 
         TextInput {
@@ -330,20 +344,19 @@ Rectangle {
           }
         }
       }
-    }
-
-    Item {
-      visible: root.showSearch
-      Layout.fillWidth: true
-      Layout.preferredHeight: root.showSearch ? 14 : 0
 
       Rectangle {
-        anchors.verticalCenter: parent.verticalCenter
-        width: parent.width
-        height: 2
-        antialiasing: false
-        color: Qt.rgba(root.colAccent.r, root.colAccent.g, root.colAccent.b, 0.48)
+        anchors.fill: parent
+        z: 5
+        color: "transparent"
+        radius: searchBox.radius
+        border.width: 2
+        border.color: searchInput.activeFocus ? root.colAccent : root.colSelection
       }
+    }
+
+    HorizontalDivider {
+      shown: root.showSearch
     }
 
     Item {
@@ -352,38 +365,28 @@ Rectangle {
       Layout.preferredHeight: visible ? 48 : 0
 
       Rectangle {
+        id: headerBox
         anchors.fill: parent
         anchors.bottomMargin: 10
         radius: root.borderRadius > 0 ? Math.max(2, root.borderRadius - 2) : 0
         color: root.colDark
-        border.width: 2
-        border.color: root.colSelection
 
         RowLayout {
           anchors.fill: parent
+          anchors.margins: 2
           spacing: 0
 
-          Rectangle {
+          LeadingIconCell {
             Layout.fillHeight: true
-            Layout.preferredWidth: height
-            color: root.colSelection
-
-            Text {
-              anchors.centerIn: parent
-              text: root.headerIcon.length > 0 ? root.headerIcon : ""
-              textFormat: Text.PlainText
-              color: root.colAccent
-              font.family: root.fontFamily
-              font.pixelSize: Math.max(11, root.fontBaseSize + 1)
-            }
-
-            Rectangle {
-              anchors.right: parent.right
-              anchors.top: parent.top
-              anchors.bottom: parent.bottom
-              width: 2
-              color: root.colSelection
-            }
+            Layout.preferredWidth: Math.max(24, headerBox.height - 4)
+            outerRadius: headerBox.radius
+            borderInset: 2
+            fillColor: root.colAccent
+            dividerWidth: 0
+            iconText: root.headerIcon.length > 0 ? root.headerIcon : ""
+            iconColor: Qt.rgba(root.colDark.r, root.colDark.g, root.colDark.b, 1.0)
+            fontFamily: root.fontFamily
+            fontSize: Math.max(11, root.fontBaseSize + 1)
           }
 
           Text {
@@ -399,6 +402,15 @@ Rectangle {
             font.bold: true
             elide: Text.ElideRight
           }
+        }
+
+        Rectangle {
+          anchors.fill: parent
+          z: 5
+          color: "transparent"
+          radius: headerBox.radius
+          border.width: 2
+          border.color: root.colSelection
         }
       }
     }
@@ -493,6 +505,7 @@ Rectangle {
               sourceSize.width: 20
               sourceSize.height: 20
               source: {
+                void LauncherStyle.iconThemeGeneration
                 if (!root.showIcons || rowDelegate.icon.length === 0) return ""
                 if (rowDelegate.icon.indexOf("/") === 0) return "file://" + rowDelegate.icon
                 if (Quickshell.hasThemeIcon(rowDelegate.icon)) return Quickshell.iconPath(rowDelegate.icon)
@@ -627,28 +640,17 @@ Rectangle {
     }
   }
 
+    HorizontalDivider {
+      shown: root.showFooter
+    }
+
     Item {
       visible: root.showFooter
       Layout.fillWidth: true
-      Layout.preferredHeight: root.showFooter ? 30 : 0
-
-      Item {
-        anchors.top: parent.top
-        width: parent.width
-        height: 12
-
-        Rectangle {
-          anchors.verticalCenter: parent.verticalCenter
-          width: parent.width
-          height: 2
-          antialiasing: false
-          color: Qt.rgba(root.colAccent.r, root.colAccent.g, root.colAccent.b, 0.48)
-        }
-      }
+      Layout.preferredHeight: root.showFooter ? 18 : 0
 
       RowLayout {
         anchors.fill: parent
-        anchors.topMargin: 12
         spacing: 8
 
         Text {

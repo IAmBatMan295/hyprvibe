@@ -174,8 +174,9 @@ filter_packages_for_hardware() {
     log_info "CPU=${cpu_vendor} | GPUs=${gpu_vendors[*]:-unknown} | Chassis=$([[ $is_laptop -eq 1 ]] && echo laptop || echo desktop) | Boot=${bootloader}"
 
     local -A drop_pkg=()
-    # Avoid conflicting notification/polkit/plymouth agents
+    # Avoid conflicting notification/polkit/plymouth agents (quickshell provides native Polkit)
     drop_pkg["mako"]=1
+    drop_pkg["polkit-gnome"]=1
     drop_pkg["polkit-kde-agent"]=1
     drop_pkg["cachyos-plymouth-theme"]=1
 

@@ -37,6 +37,7 @@ BarWidget {
     fixedHeight: root.bar ? root.bar.barSize : BarStyle.sizeHorizontal
     horizontalMargin: 8
     dimmed: !root.isPlaying
+    suspended: root.surfaceSuspended
     splitDoubleClick: true
     onSingleClicked: TelemetryService.triggerMediaAction("toggle")
     onDoubleClickedLeft: TelemetryService.triggerMediaAction("prev")
