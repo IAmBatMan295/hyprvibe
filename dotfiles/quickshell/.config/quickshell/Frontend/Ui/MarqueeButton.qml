@@ -37,6 +37,7 @@ Item {
   property var registeredBar: null
 
   property real _pendingClickX: 0
+  property real _scrollOffset: 0
 
   signal pressed(int button)
   signal singleClicked()
@@ -48,6 +49,7 @@ Item {
   }
 
   function triggerPressAt(button, localX, localY) {
+    if (!root.visible || !root.interactive || !root.pressable) return
     if (root.bar) root.bar.hideTooltip(root)
     root.pressed(button)
     if (!root.splitDoubleClick || button !== Qt.LeftButton) return
@@ -77,18 +79,25 @@ Item {
   }
 
   function resetMarquee() {
+    root._scrollOffset = 0
     marqueeTrack.x = 0
-    if (root.visible && root.needsScroll) {
-      marqueeAnim.restart()
-    }
   }
 
   onBarChanged: syncClickRegistration()
   onVisibleChanged: {
-    if (!visible) hideOwnTooltip()
+    if (!visible) {
+      hideOwnTooltip()
+      clickTimer.stop()
+    }
     resetMarquee()
   }
-  onInteractiveChanged: if (!interactive) hideOwnTooltip()
+  onInteractiveChanged: {
+    if (!interactive) {
+      hideOwnTooltip()
+      clickTimer.stop()
+    }
+  }
+  onPressableChanged: if (!pressable) clickTimer.stop()
   onConcealedChanged: if (concealed) hideOwnTooltip()
   onTextChanged: resetMarquee()
   onNeedsScrollChanged: resetMarquee()
@@ -118,6 +127,8 @@ Item {
     ? root.bar.dataEffect.scrambleText(root.text)
     : root.text
   readonly property bool needsScroll: text !== "" && viewportWidth > 0 && textWidth > viewportWidth
+  readonly property bool shouldScroll: root.visible && root.needsScroll && !root.suspended
+  readonly property real wrapSpan: Math.max(1, root.textWidth + root.scaledMarqueeGap)
   // Distance from widget outer edge to the clipped marquee wrap viewport;
   // Bar.qml subtracts this from Style.gapsOut to keep widget margins symmetric
   // while aligning the wrap edge to Hyprland's window border.
@@ -144,7 +155,7 @@ Item {
     id: clickTimer
     interval: root.doubleClickWindowMs
     repeat: false
-    onTriggered: root.singleClicked()
+    onTriggered: if (root.visible && root.interactive && root.pressable) root.singleClicked()
   }
 
   Item {
@@ -202,7 +213,7 @@ Item {
 
       Text {
         id: copyB
-        x: root.textWidth + root.scaledMarqueeGap
+        x: root.wrapSpan
         height: parent.height
         text: root.displayText
         textFormat: Text.PlainText
@@ -220,18 +231,19 @@ Item {
       }
     }
 
-    NumberAnimation {
+    FrameAnimation {
       id: marqueeAnim
-      target: marqueeTrack
-      property: "x"
-      from: 0
-      to: -(root.textWidth + root.scaledMarqueeGap)
-      duration: Math.max(500, Math.round(((root.textWidth + root.scaledMarqueeGap) / Math.max(10, root.marqueeSpeed)) * 1000))
-      easing.type: Easing.Linear
-      loops: Animation.Infinite
-      running: root.visible && root.needsScroll && !root.suspended
+      running: root.shouldScroll
       paused: root.pauseOnHover && root.hovered
-      onRunningChanged: if (!running) marqueeTrack.x = 0
+      onRunningChanged: if (!running) root.resetMarquee()
+      onTriggered: {
+        var span = root.wrapSpan
+        if (span <= 0) return
+        var dt = Math.min(0.1, Math.max(0, frameTime))
+        var speed = Math.max(10, root.marqueeSpeed)
+        root._scrollOffset = (root._scrollOffset + speed * dt) % span
+        marqueeTrack.x = -root._scrollOffset
+      }
     }
   }
 

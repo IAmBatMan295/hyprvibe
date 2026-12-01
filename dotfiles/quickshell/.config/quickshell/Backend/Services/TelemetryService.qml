@@ -3,7 +3,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
-import Quickshell.Services.Mpris
 import HyprVibeLauncher
 import qs.Backend.Config
 
@@ -52,13 +51,13 @@ QtObject {
       if (hasBacklightWidget) refreshBacklight()
       if (hasCpuWidget) pollCpu()
       if (hasMemoryWidget) pollMemory()
-      if (hasMediaWidget && !activeMprisPlayer) mediaRefreshTimer.restart()
+      if (hasMediaWidget) mediaRefreshTimer.restart()
     }
   }
   onHasBacklightWidgetChanged: if (hasBacklightWidget && !telemetrySuspended) refreshBacklight()
   onHasCpuWidgetChanged: if (hasCpuWidget && !telemetrySuspended) pollCpu()
   onHasMemoryWidgetChanged: if (hasMemoryWidget && !telemetrySuspended) pollMemory()
-  onHasMediaWidgetChanged: if (hasMediaWidget && !telemetrySuspended && !activeMprisPlayer) mediaRefreshTimer.restart()
+  onHasMediaWidgetChanged: if (hasMediaWidget && !telemetrySuspended) mediaRefreshTimer.restart()
 
   // Backlight
   property bool backlightAvailable: false
@@ -183,35 +182,44 @@ QtObject {
     onTriggered: root.pollMemory()
   }
 
-  // Media (MPRIS-first + rmpc fallback)
-  readonly property var mprisPlayers: Mpris.players ? Mpris.players.values : []
-  readonly property var activeMprisPlayer: {
-    var players = mprisPlayers || []
-    for (var i = 0; i < players.length; i++) {
-      if (players[i] && players[i].playbackState === MprisPlaybackState.Playing) return players[i]
-    }
-    for (var j = 0; j < players.length; j++) {
-      if (players[j] && (String(players[j].identity || "").toLowerCase().indexOf("mpd") !== -1 || players[j].trackTitle)) return players[j]
-    }
-    return players.length > 0 ? players[0] : null
-  }
-
-  property string _rmpcState: "Pause"
+  // Media (strictly MPD via rmpc)
+  property string _rmpcState: "Stop"
   property string _rmpcTitle: ""
   property string _rmpcArtist: ""
   property string _rmpcFile: ""
+  property bool _rmpcRefreshPending: false
 
-  readonly property string playbackState: {
-    if (activeMprisPlayer) {
-      if (activeMprisPlayer.playbackState === MprisPlaybackState.Playing) return "Play"
-      if (activeMprisPlayer.playbackState === MprisPlaybackState.Stopped) return "Stop"
-      return "Pause"
-    }
-    return _rmpcState
-  }
-  readonly property string songTitle: activeMprisPlayer ? (activeMprisPlayer.trackTitle || _rmpcTitle) : _rmpcTitle
-  readonly property string songArtist: activeMprisPlayer ? (activeMprisPlayer.trackArtist || _rmpcArtist) : _rmpcArtist
+  readonly property string playbackState: _rmpcState
+  readonly property string songTitle: _rmpcTitle
+  readonly property string songArtist: _rmpcArtist
   readonly property string songFile: _rmpcFile
+
+  function _clearMpdTrack() {
+    root._rmpcFile = ""
+    root._rmpcTitle = ""
+    root._rmpcArtist = ""
+  }
+
+  function _normalizeRmpcState(raw) {
+    var s = String(raw || "").trim().toLowerCase()
+    if (s === "play") return "Play"
+    if (s === "pause") return "Pause"
+    return "Stop"
+  }
+
+  function _triggerMpdPoll() {
+    if (root.telemetrySuspended || !root.hasMediaWidget) return
+    if (SystemCore.isMpdListening()) {
+      if (rmpcPollProc.running) {
+        root._rmpcRefreshPending = true
+      } else {
+        rmpcPollProc.running = true
+      }
+    } else {
+      root._rmpcState = "Stop"
+      root._clearMpdTrack()
+    }
+  }
 
   property Process rmpcPollProc: Process {
     command: ["bash", "-c", "rmpc status 2>/dev/null; echo '---'; rmpc song 2>/dev/null"]
@@ -219,26 +227,47 @@ QtObject {
       waitForEnd: true
       onStreamFinished: {
         var str = String(text || "").trim()
-        if (!str) { root._rmpcState = "Stop"; return }
-        var parts = str.split("---")
-        if (parts.length >= 1) {
+        var sepIdx = str.indexOf("---")
+        var statusRaw = sepIdx >= 0 ? str.slice(0, sepIdx).trim() : str
+        var songRaw = sepIdx >= 0 ? str.slice(sepIdx + 3).trim() : ""
+
+        if (!statusRaw) {
+          root._rmpcState = "Stop"
+          root._clearMpdTrack()
+        } else {
           try {
-            var st = JSON.parse(parts[0].trim())
-            if (st && st.state) root._rmpcState = st.state
-          } catch (e) { root._rmpcState = "Stop" }
-        }
-        if (parts.length >= 2) {
-          try {
-            var sg = JSON.parse(parts[1].trim())
-            if (sg) {
-              root._rmpcFile = sg.file || ""
-              root._rmpcTitle = sg.metadata ? (sg.metadata.title || "") : ""
-              root._rmpcArtist = sg.metadata ? (sg.metadata.artist || "") : ""
+            var st = JSON.parse(statusRaw)
+            if (st && typeof st === "object" && st.state) {
+              root._rmpcState = root._normalizeRmpcState(st.state)
+            } else {
+              root._rmpcState = "Stop"
             }
-          } catch (e2) {
-            root._rmpcTitle = ""
-            root._rmpcArtist = ""
+          } catch (e) {
+            root._rmpcState = "Stop"
           }
+
+          if (!songRaw || songRaw === "null") {
+            root._clearMpdTrack()
+          } else {
+            try {
+              var sg = JSON.parse(songRaw)
+              if (sg && typeof sg === "object") {
+                var meta = (sg.metadata && typeof sg.metadata === "object") ? sg.metadata : {}
+                root._rmpcFile = sg.file ? String(sg.file) : ""
+                root._rmpcTitle = meta.title ? String(meta.title) : (sg.title ? String(sg.title) : "")
+                root._rmpcArtist = meta.artist ? String(meta.artist) : (sg.artist ? String(sg.artist) : "")
+              } else {
+                root._clearMpdTrack()
+              }
+            } catch (e2) {
+              root._clearMpdTrack()
+            }
+          }
+        }
+
+        if (root._rmpcRefreshPending) {
+          root._rmpcRefreshPending = false
+          Qt.callLater(root._triggerMpdPoll)
         }
       }
     }
@@ -247,29 +276,15 @@ QtObject {
   property Timer mediaPollTimer: Timer {
     interval: root.playbackState === "Play" ? 2000 : 5000
     repeat: true
-    running: !root.telemetrySuspended && !root.activeMprisPlayer && root.hasMediaWidget
+    running: !root.telemetrySuspended && root.hasMediaWidget
     triggeredOnStart: true
-    onTriggered: {
-      if (SystemCore.isMpdListening()) {
-        if (!rmpcPollProc.running) rmpcPollProc.running = true
-      } else {
-        root._rmpcState = "Stop"
-        root._rmpcFile = ""
-        root._rmpcTitle = ""
-        root._rmpcArtist = ""
-      }
-    }
+    onTriggered: root._triggerMpdPoll()
   }
 
   property Timer mediaRefreshTimer: Timer {
-    interval: 200
+    interval: 120
     repeat: false
-    onTriggered: {
-      if (!root.telemetrySuspended && !root.activeMprisPlayer && root.hasMediaWidget
-          && SystemCore.isMpdListening() && !rmpcPollProc.running) {
-        rmpcPollProc.running = true
-      }
-    }
+    onTriggered: root._triggerMpdPoll()
   }
 
   Component.onCompleted: {
@@ -277,14 +292,10 @@ QtObject {
   }
 
   function triggerMediaAction(action) {
-    if (activeMprisPlayer) {
-      if (action === "prev" && activeMprisPlayer.canGoPrevious) { activeMprisPlayer.previous(); return }
-      if (action === "next" && activeMprisPlayer.canGoNext) { activeMprisPlayer.next(); return }
-      if (action === "toggle" && activeMprisPlayer.canTogglePlaying) { activeMprisPlayer.togglePlaying(); return }
-    }
     if (action === "prev") Quickshell.execDetached(["rmpc", "prev"])
     else if (action === "toggle") Quickshell.execDetached(["rmpc", "togglepause"])
     else if (action === "next") Quickshell.execDetached(["rmpc", "next"])
+    else return
     mediaRefreshTimer.restart()
   }
 }
