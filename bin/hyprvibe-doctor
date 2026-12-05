@@ -141,7 +141,7 @@ check_symlinks_and_state() {
   section "Symlinks & Runtime State ($TARGET_HOME)"
 
   local cfg_dirs=(
-    hypr nvim foot tmux btop dunst gtk-3.0 gtk-4.0
+    hypr nvim foot fontconfig tmux btop dunst gtk-3.0 gtk-4.0
     madsnake mpd mpv ohmyposh quickshell rmpc Thunar
   )
   local d

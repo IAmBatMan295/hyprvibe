@@ -2,19 +2,19 @@ import QtQuick
 
 // Reusable Data / Typography glitch controller (Effect 4).
 // Generates deterministic-per-step scrambled text & Nerd Font icon substitutions
-// for a configurable burst duration before snapping back cleanly.
+// across the burst duration before snapping back cleanly.
 QtObject {
   id: root
 
   property bool active: false
   property int step: 0
   property int stepIntervalMs: 65
-  property int _maxSteps: 5
-  property string glyphPool: "#@%&*░▒▓⚡☠?!$"
+  property int _maxSteps: 7
+  property string glyphPool: "#@%&*░▒▓?!$"
   property var nerdAlts: ["󰀦", "󰚌", "󰜈", "󱐋", "󰒓", "󰌾", "󰅙", "󰞇"]
 
   function fire(durationMs) {
-    var ms = (durationMs && durationMs > 0) ? durationMs : 420
+    var ms = (durationMs && durationMs > 0) ? durationMs : 480
     _maxSteps = Math.max(2, Math.round(ms / stepIntervalMs))
     step = 1
     active = true
@@ -32,6 +32,7 @@ QtObject {
     var s = String(orig || "")
     var out = ""
     var pool = glyphPool
+    var poolLen = pool.length
     var seed = Number(tickSeed || step) * 31
     for (var i = 0; i < s.length; i++) {
       var ch = s.charAt(i)
@@ -39,7 +40,7 @@ QtObject {
         out += ch
       } else {
         var h = ((i * 17 + seed + s.charCodeAt(i)) % 97)
-        out += (h < 58) ? pool.charAt(h % pool.length) : ch
+        out += (h < 58) ? pool.charAt(h % poolLen) : ch
       }
     }
     return out

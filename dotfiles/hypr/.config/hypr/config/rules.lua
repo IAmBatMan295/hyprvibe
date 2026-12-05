@@ -19,8 +19,9 @@ hl.window_rule({
 })
 
 hl.window_rule({
-	match = { class = "^steam_app_.*$" },
+	match = { class = "^(steam_app_.*|gamescope|heroic|lutris|wine.*|.*\\.exe)$" },
 	immediate = true,
 	no_blur = true,
 	no_shadow = true,
+	no_anim = true,
 })

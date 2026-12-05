@@ -227,8 +227,15 @@ Module {
             Parameter { name: "runtimeDir"; type: "QString" }
         }
         Method { name: "isMpdListening"; type: "bool" }
+        Method {
+            name: "queryMpdStatus"
+            type: "QVariantMap"
+            Parameter { name: "runtimeDir"; type: "QString" }
+        }
+        Method { name: "queryMpdStatus"; type: "QVariantMap" }
         Method { name: "listFontFamilies"; type: "QStringList" }
         Method { name: "monospaceFontFamily"; type: "QString" }
+        Method { name: "iconFontFamily"; type: "QString" }
         Method {
             name: "listThemes"
             type: "QStringList"

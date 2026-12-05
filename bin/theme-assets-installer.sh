@@ -200,6 +200,8 @@ mutedColor=#9795c4
 errorColor=#f38ba8
 borderColor=#45475a
 fontFamily=JetBrainsMono Nerd Font
+headingFontFamily=JetBrainsMono Nerd Font
+iconFontFamily=Symbols Nerd Font
 fontSize=13
 EOF
     fi

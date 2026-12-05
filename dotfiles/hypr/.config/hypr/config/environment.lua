@@ -12,6 +12,7 @@ if home and not (":" .. cur_path .. ":"):find(":" .. home .. "/.local/bin:", 1, 
 	hl.env("PATH", home .. "/.local/bin:" .. cur_path)
 end
 if home then
+	hl.env("GTK2_RC_FILES", home .. "/.gtkrc-2.0:" .. home .. "/.local/state/hyprvibe/current/gtkrc-2.0")
 	local launcher_qml = home .. "/.config/quickshell/Launcher"
 	local cur_qml = os.getenv("QML_IMPORT_PATH") or ""
 	if cur_qml == "" then

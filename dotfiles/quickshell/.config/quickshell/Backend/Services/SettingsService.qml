@@ -5,40 +5,70 @@ import Quickshell.Io
 import HyprVibeLauncher
 import "../Config"
 
-// Central staged-configuration & non-destructive apply service for Settings GUI:
-// - Routes shell.toml & hypr-overrides.lua keys cleanly across Global, Quickshell, and Hyprland sub-sections
-// - Per-subsection edits mutate temporary draft* state (discarded on exit/close)
-// - Save commits active subsection delta into staged pending* state
-// - Apply writes atomically (shell.toml, user-shell.json, hypr-overrides.lua) & reloads safely without killing apps
+// Central staged-configuration service with clean Global vs Per-Theme separation:
+// - Global domain: Active Theme, Display & Input, Bar Layout, Launcher Behavior
+//   -> ~/.config/hyprvibe/global-shell.toml, ~/.config/hyprvibe/hypr-global.lua, ~/.config/quickshell/user-shell.json
+// - Per-Theme domain (Fonts, Surfaces & Bar Appearance, Hyprland & Effects)
+//   -> ~/.config/hyprvibe/theme-overrides/<theme>/{fonts.toml,theme.toml} (git-clean overlays)
+// - Footer targetScope lets users edit currentTheme, any inactive theme, or broadcast touched keys to All Themes.
 QtObject {
   id: root
 
+  readonly property string allThemesToken: "__all__"
   readonly property string home: Quickshell.env("HOME")
-  readonly property string userShellPath: home + "/.config/hyprvibe/shell.toml"
-  readonly property string hyprOverridesPath: home + "/.config/hyprvibe/hypr-overrides.lua"
+  readonly property string hvConfigDir: home + "/.config/hyprvibe"
+  readonly property string globalShellPath: hvConfigDir + "/global-shell.toml"
+  readonly property string hyprGlobalPath: hvConfigDir + "/hypr-global.lua"
   readonly property string currentThemePath: home + "/.local/state/hyprvibe/current/theme.name"
   readonly property string repoThemesDir: Quickshell.env("HYPRVIBE_THEMES_DIR") || (home + "/hyprvibe/themes")
   readonly property string userThemesDir: home + "/.config/hyprvibe/themes"
+  readonly property string themeOverridesDir: Quickshell.env("HYPRVIBE_THEME_OVERRIDES_DIR") || (hvConfigDir + "/theme-overrides")
 
   property var themes: []
   property string currentTheme: ""
   property bool _fontsLoaded: false
+  property bool fontPickerOpen: false
+  property bool launcherOpen: false
+  readonly property bool overlaySuppressed: fontPickerOpen || launcherOpen
   property var fontFamilies: ["JetBrainsMono Nerd Font", "monospace"]
-  property var userShellOverrides: ({})
-  property var committedBarConfig: Util.cloneJson(ShellConfig.builtinShellConfig.bar)
-  property var hyprState: SystemCore.defaultHyprOverrides()
 
+  signal fontLauncherRequested(string title, string currentFamily, var callback)
+
+  // Committed baselines
+  property var globalShellOverrides: ({})
+  property var hyprGlobalState: SystemCore.defaultHyprGlobal()
+  property var committedBarConfig: _structuralBar(ShellConfig.builtinShellConfig.bar)
+  property var committedThemeBases: ({})      // { theme: { fonts + theme defaults } }
+  property var committedThemeFontsOv: ({})    // { theme: { roles/apps override keys } }
+  property var committedThemeOv: ({})         // { theme: { visual + hyprland override keys } }
+
+  // Pending staged state
   property string pendingTheme: ""
-  property var pendingShellOverrides: ({})
-  property var pendingBarConfig: Util.cloneJson(ShellConfig.builtinShellConfig.bar)
-  property var pendingHyprState: SystemCore.defaultHyprOverrides()
+  property var pendingGlobalShell: ({})
+  property var pendingHyprGlobal: SystemCore.defaultHyprGlobal()
+  property var pendingBarConfig: _structuralBar(ShellConfig.builtinShellConfig.bar)
+  property var pendingThemeFontsDelta: ({})   // { theme: { key: val|null } }
+  property var pendingThemeOvDelta: ({})      // { theme: { key: val|null } }
+  property var pendingAllFontsDelta: ({})     // { key: val|null }
+  property var pendingAllOvDelta: ({})        // { key: val|null }
   property bool _hasPendingBaseline: false
 
+  // Active editor scope & draft
   property string activeSectionId: "global_theme"
+  property string targetScope: ""
   property string draftTheme: ""
-  property var draftShellOverrides: ({})
-  property var draftBarConfig: Util.cloneJson(ShellConfig.builtinShellConfig.bar)
-  property var draftHyprState: SystemCore.defaultHyprOverrides()
+  property var draftGlobalShell: ({})
+  property var draftHyprGlobal: SystemCore.defaultHyprGlobal()
+  property var draftBarConfig: _structuralBar(ShellConfig.builtinShellConfig.bar)
+  property var draftThemeFonts: ({})
+  property var draftThemeSettings: ({})
+  property var draftAllTouchedKeys: ({})
+  property var draftAllResetKeys: ({})
+
+  readonly property bool activeSectionIsThemed: sectionScope(activeSectionId) === "theme"
+  readonly property string effectiveTargetTheme: (targetScope && targetScope !== allThemesToken)
+    ? targetScope
+    : (currentTheme || (themes.length > 0 ? themes[0] : "monochrome"))
 
   property var pendingItems: []
   readonly property int pendingCount: pendingItems.length
@@ -46,6 +76,7 @@ QtObject {
   property bool applying: false
   property string applyStatus: ""
   property string applyError: ""
+  property real detectedMonitorScale: 1.0
   property var _applySnapshot: null
   property string _procErrText: ""
   property string _stashedClockFormat: ""
@@ -66,59 +97,130 @@ QtObject {
 
   readonly property var _sectionNames: ({
     global_theme: "GLOBAL / Theme",
-    qs_general: "QUICKSHELL / General",
-    qs_bar: "QUICKSHELL / Bar",
-    qs_panels: "QUICKSHELL / Panels",
-    qs_launcher: "QUICKSHELL / Launcher",
-    hypr_appearance: "HYPRLAND / Appearance",
-    hypr_behavior: "HYPRLAND / Display & Input"
+    global_display: "GLOBAL / Display & Input",
+    global_bar: "GLOBAL / Bar Layout",
+    global_launcher: "GLOBAL / Launcher",
+    theme_fonts: "THEME / Fonts",
+    theme_surfaces: "THEME / Bar & Panels",
+    theme_hyprland: "THEME / Hyprland & Effects"
   })
 
-  readonly property var _hyprBehaviorKeys: ({
-    animations_enabled: true,
-    vrr: true,
-    follow_mouse: true,
-    natural_scroll: true
+  readonly property var _keySections: ({
+    "ui.scale": "global_display",
+    "launcher.anchor": "global_launcher",
+    "launcher.x-offset": "global_launcher",
+    "launcher.y-offset": "global_launcher",
+    "launcher.matching": "global_launcher",
+    "launcher.animation": "global_launcher",
+    "roles.heading": "theme_fonts",
+    "roles.body": "theme_fonts",
+    "roles.mono": "theme_fonts",
+    "roles.clock": "theme_fonts",
+    "apps.terminal": "theme_fonts",
+    "apps.gtk": "theme_fonts",
+    "font.base-size": "theme_fonts",
+    "bar.transparent": "theme_surfaces",
+    "bar.size-horizontal": "theme_surfaces",
+    "bar.size-vertical": "theme_surfaces",
+    "bar.font-size": "theme_surfaces",
+    "bar.icon-font": "theme_surfaces",
+    "panels.background-alpha": "theme_surfaces",
+    "panels.padding": "theme_surfaces",
+    "panels.max-height": "theme_surfaces",
+    "launcher.font-size": "theme_surfaces",
+    "launcher.border-width": "theme_surfaces",
+    "spacing.scale": "theme_surfaces",
+    "corner.radius": "theme_surfaces",
+    "effects.animations": "theme_hyprland",
+    "effects.enabled": "theme_hyprland",
+    "effects.bar-cpu-style": "theme_hyprland",
+    "effects.bar-ram-style": "theme_hyprland",
+    "effects.bar-glitch": "theme_hyprland",
+    "hyprland.gaps_in": "theme_hyprland",
+    "hyprland.gaps_out": "theme_hyprland",
+    "hyprland.border_size": "theme_hyprland",
+    "hyprland.rounding": "theme_hyprland",
+    "hyprland.active_opacity": "theme_hyprland",
+    "hyprland.inactive_opacity": "theme_hyprland",
+    "hyprland.blur_enabled": "theme_hyprland",
+    "hyprland.blur_size": "theme_hyprland",
+    "hyprland.blur_passes": "theme_hyprland",
+    "hyprland.shadow_enabled": "theme_hyprland"
   })
+
+  readonly property var _fontKeys: ["roles.heading", "roles.body", "roles.mono", "roles.clock", "apps.terminal", "apps.gtk"]
 
   readonly property var _keyLabels: ({
-    "font.family": "Shell font family",
-    "font.base-size": "Shell font size",
-    "spacing.scale": "Shell spacing scale",
-    "corner.radius": "Shell corner radius",
-    "effects.animations": "UI animations",
-    "effects.enabled": "Visual effects engine",
-    "effects.crt-scanline-alpha": "CRT scanline opacity",
-    "bar.font-family": "Bar font family",
-    "bar.font-size": "Bar text size",
-    "bar.size-horizontal": "Horizontal bar height",
-    "bar.icon-font": "Bar icon size",
-    "panels.font-family": "Panels font family",
-    "panels.background-alpha": "Background opacity",
-    "panels.padding": "Inner padding",
-    "panels.max-height": "Max scroll viewport height",
+    "ui.scale": "Quickshell UI scale",
+    "monitor_scale": "Display scale",
+    "animations_enabled": "Hyprland animations",
+    "vrr": "Variable Refresh Rate",
+    "follow_mouse": "Mouse focus policy",
+    "natural_scroll": "Touchpad natural scroll",
     "launcher.anchor": "Default screen anchor",
     "launcher.x-offset": "Horizontal offset (X)",
     "launcher.y-offset": "Vertical offset (Y)",
     "launcher.matching": "Matching mode",
     "launcher.animation": "Open animation",
-    "launcher.font-family": "Launcher font family",
+    "roles.heading": "Heading font",
+    "roles.body": "Body font",
+    "roles.mono": "Mono / Telemetry font",
+    "roles.clock": "Clock font",
+    "apps.terminal": "Terminal font (Foot)",
+    "apps.gtk": "GTK app font",
+    "font.base-size": "Shell base font size",
+    "spacing.scale": "Shell spacing scale",
+    "corner.radius": "Shell corner radius",
+    "bar.transparent": "Transparent bar surface",
+    "bar.size-horizontal": "Bar height",
+    "bar.size-vertical": "Vertical bar width",
+    "bar.font-size": "Bar text size",
+    "bar.icon-font": "Bar icon size",
+    "panels.background-alpha": "Background opacity",
+    "panels.padding": "Inner padding",
+    "panels.max-height": "Max scroll viewport height",
     "launcher.font-size": "Launcher font size",
     "launcher.border-width": "Card border width",
-    "gaps_in": "Inner gaps",
-    "gaps_out": "Outer gaps",
-    "border_size": "Window border size",
-    "rounding": "Window corner rounding",
-    "active_opacity": "Active window opacity",
-    "inactive_opacity": "Inactive window opacity",
-    "blur_enabled": "Compositor blur",
-    "blur_size": "Blur radius",
-    "blur_passes": "Blur passes",
-    "shadow_enabled": "Window shadows",
-    "animations_enabled": "Hyprland animations",
-    "vrr": "Variable Refresh Rate",
-    "follow_mouse": "Mouse focus policy",
-    "natural_scroll": "Touchpad natural scroll"
+    "effects.animations": "UI animations",
+    "effects.enabled": "Visual effects engine",
+    "effects.bar-cpu-style": "Bar CPU gauge",
+    "effects.bar-ram-style": "Bar RAM gauge",
+    "effects.bar-glitch": "Bar glitch effect",
+    "hyprland.gaps_in": "Inner gaps",
+    "hyprland.gaps_out": "Outer gaps",
+    "hyprland.border_size": "Window border size",
+    "hyprland.rounding": "Window corner rounding",
+    "hyprland.active_opacity": "Active window opacity",
+    "hyprland.inactive_opacity": "Inactive window opacity",
+    "hyprland.blur_enabled": "Compositor blur",
+    "hyprland.blur_size": "Blur radius",
+    "hyprland.blur_passes": "Blur passes",
+    "hyprland.shadow_enabled": "Window shadows"
+  })
+
+  // Built-in defaults where setting equals template default (unset keys stay undefined so dynamic fallbacks remain overridable)
+  readonly property var _builtinThemeSettingsDefaults: ({
+    "font.base-size": 14,
+    "spacing.scale": 1.0,
+    "bar.transparent": false,
+    "bar.size-horizontal": 26,
+    "bar.size-vertical": 28,
+    "bar.icon-font": 13,
+    "effects.animations": true,
+    "effects.enabled": false,
+    "effects.bar-cpu-style": "text",
+    "effects.bar-ram-style": "text",
+    "effects.bar-glitch": "none",
+    "hyprland.gaps_in": 3,
+    "hyprland.gaps_out": 5,
+    "hyprland.border_size": 2,
+    "hyprland.rounding": 0,
+    "hyprland.active_opacity": 1.0,
+    "hyprland.inactive_opacity": 0.8,
+    "hyprland.blur_enabled": true,
+    "hyprland.blur_size": 6,
+    "hyprland.blur_passes": 2,
+    "hyprland.shadow_enabled": true
   })
 
   function normalizeSectionId(secId) {
@@ -128,30 +230,48 @@ QtObject {
       case "global":
       case "global_theme":
         return "global_theme"
-      case "general":
-      case "qs_general":
-        return "qs_general"
-      case "bar":
-      case "qs_bar":
-        return "qs_bar"
-      case "panels":
-      case "qs_panels":
-        return "qs_panels"
-      case "launcher":
-      case "qs_launcher":
-        return "qs_launcher"
-      case "hyprland":
-      case "appearance":
-      case "hypr_appearance":
-        return "hypr_appearance"
-      case "input":
       case "display":
+      case "input":
       case "behavior":
       case "hypr_behavior":
-        return "hypr_behavior"
+      case "global_display":
+        return "global_display"
+      case "bar":
+      case "qs_bar":
+      case "global_bar":
+        return "global_bar"
+      case "launcher":
+      case "qs_launcher":
+      case "global_launcher":
+        return "global_launcher"
+      case "fonts":
+      case "general":
+      case "qs_general":
+      case "theme_fonts":
+        return "theme_fonts"
+      case "surfaces":
+      case "panels":
+      case "qs_panels":
+      case "theme_surfaces":
+        return "theme_surfaces"
+      case "hyprland":
+      case "appearance":
+      case "effects":
+      case "hypr_appearance":
+      case "theme_hyprland":
+        return "theme_hyprland"
       default:
         return "global_theme"
     }
+  }
+
+  function sectionScope(secId) {
+    var sec = normalizeSectionId(secId)
+    return sec.indexOf("theme_") === 0 ? "theme" : "global"
+  }
+
+  function shellKeySection(fullKey) {
+    return _keySections[String(fullKey || "")] || "theme_surfaces"
   }
 
   function widgetLabel(widgetId) {
@@ -162,16 +282,21 @@ QtObject {
     return id.indexOf("hyprvibe.") === 0 ? id.substr(9) : id
   }
 
-  function shellKeySection(fullKey) {
-    var k = String(fullKey || "")
-    if (k.indexOf("bar.") === 0) return "qs_bar"
-    if (k.indexOf("panels.") === 0) return "qs_panels"
-    if (k.indexOf("launcher.") === 0) return "qs_launcher"
-    return "qs_general"
+  function targetScopeLabel(scope) {
+    var s = String(scope || "").trim()
+    if (s === allThemesToken) return "All Themes"
+    if (!s) s = currentTheme || "monochrome"
+    return s === currentTheme ? (s + " (Active)") : s
   }
 
-  function hyprKeySection(key) {
-    return _hyprBehaviorKeys[String(key || "")] ? "hypr_behavior" : "hypr_appearance"
+  function _structuralBar(cfg) {
+    var src = cfg || ShellConfig.builtinShellConfig.bar
+    return {
+      position: String(src.position || "top"),
+      autohide: src.autohide === true,
+      centerAnchor: String(src.centerAnchor || "hyprvibe.clock"),
+      layout: Util.cloneJson(src.layout || ShellConfig.builtinShellConfig.bar.layout)
+    }
   }
 
   function _jsonEqual(a, b) {
@@ -185,31 +310,17 @@ QtObject {
     if (sa === sb) return true
     var la = sa.toLowerCase()
     var lb = sb.toLowerCase()
-    if ((sa === "true" || sa === "false" || sb === "true" || sb === "false")) {
+    if ((la === "true" || la === "false" || lb === "true" || lb === "false")) {
       var ab = (la === "true" || la === "1") ? true : ((la === "false" || la === "0") ? false : null)
       var bb = (lb === "true" || lb === "1") ? true : ((lb === "false" || lb === "0") ? false : null)
       if (ab !== null && bb !== null) return ab === bb
     }
     var numRe = /^-?\d+(?:\.\d+)?$/
-    if (numRe.test(sa) && numRe.test(sb)) {
-      return Math.abs(Number(sa) - Number(sb)) < 1e-6
-    }
+    if (numRe.test(sa) && numRe.test(sb)) return Math.abs(Number(sa) - Number(sb)) < 1e-6
     return false
   }
 
-  function _shellMapsEqual(m1, m2) {
-    var keys = _allShellKeys(m1, m2)
-    for (var i = 0; i < keys.length; i++) {
-      var k = keys[i]
-      var in1 = m1 ? (k in m1) : false
-      var in2 = m2 ? (k in m2) : false
-      if (in1 !== in2) return false
-      if (in1 && !_scalarEqual(m1[k], m2[k])) return false
-    }
-    return true
-  }
-
-  function _allShellKeys(m1, m2) {
+  function _allKeys(m1, m2) {
     var seen = {}
     var keys = []
     var maps = [m1 || {}, m2 || {}]
@@ -222,194 +333,185 @@ QtObject {
     return keys
   }
 
+  function _mapsEqual(m1, m2) {
+    var keys = _allKeys(m1, m2)
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i]
+      var in1 = m1 ? (k in m1) : false
+      var in2 = m2 ? (k in m2) : false
+      if (in1 !== in2) return false
+      if (in1 && !_scalarEqual(m1[k], m2[k])) return false
+    }
+    return true
+  }
+
+  function _baseFontForTheme(themeName, key) {
+    var base = committedThemeBases[themeName] || {}
+    var v = base[key]
+    return (v !== undefined && v !== null && String(v).trim() !== "")
+      ? String(v).trim()
+      : "JetBrainsMono Nerd Font"
+  }
+
+  function _baseSettingForTheme(themeName, key) {
+    var base = committedThemeBases[themeName] || {}
+    if (key in base && base[key] !== undefined && base[key] !== null) return base[key]
+    if (key in _builtinThemeSettingsDefaults) return _builtinThemeSettingsDefaults[key]
+    return undefined
+  }
+
+  function _effectivePendingVal(themeName, domain, key) {
+    var tDelta = (domain === "fonts" ? pendingThemeFontsDelta[themeName] : pendingThemeOvDelta[themeName]) || {}
+    var aDelta = (domain === "fonts" ? pendingAllFontsDelta : pendingAllOvDelta) || {}
+    var cOv = (domain === "fonts" ? committedThemeFontsOv[themeName] : committedThemeOv[themeName]) || {}
+    if (key in tDelta) {
+      return tDelta[key] === null
+        ? (domain === "fonts" ? _baseFontForTheme(themeName, key) : _baseSettingForTheme(themeName, key))
+        : tDelta[key]
+    }
+    if (key in aDelta) {
+      return aDelta[key] === null
+        ? (domain === "fonts" ? _baseFontForTheme(themeName, key) : _baseSettingForTheme(themeName, key))
+        : aDelta[key]
+    }
+    if (key in cOv) return cOv[key]
+    return domain === "fonts" ? _baseFontForTheme(themeName, key) : _baseSettingForTheme(themeName, key)
+  }
+
+  function _effectiveWithAllOnlyVal(themeName, domain, key) {
+    var aDelta = (domain === "fonts" ? pendingAllFontsDelta : pendingAllOvDelta) || {}
+    var cOv = (domain === "fonts" ? committedThemeFontsOv[themeName] : committedThemeOv[themeName]) || {}
+    if (key in aDelta) {
+      return aDelta[key] === null
+        ? (domain === "fonts" ? _baseFontForTheme(themeName, key) : _baseSettingForTheme(themeName, key))
+        : aDelta[key]
+    }
+    if (key in cOv) return cOv[key]
+    return domain === "fonts" ? _baseFontForTheme(themeName, key) : _baseSettingForTheme(themeName, key)
+  }
+
   function _syncDraftFromPending() {
     draftTheme = pendingTheme
-    draftShellOverrides = Util.cloneJson(pendingShellOverrides || {})
-    draftBarConfig = Util.cloneJson(pendingBarConfig || ShellConfig.builtinShellConfig.bar)
-    draftHyprState = Util.cloneJson(pendingHyprState || SystemCore.defaultHyprOverrides())
+    draftGlobalShell = Util.cloneJson(pendingGlobalShell || {})
+    draftHyprGlobal = Util.cloneJson(pendingHyprGlobal || SystemCore.defaultHyprGlobal())
+    draftBarConfig = _structuralBar(pendingBarConfig)
+
+    var t = effectiveTargetTheme
+    var fOut = {}
+    for (var fi = 0; fi < _fontKeys.length; fi++) {
+      var fk = _fontKeys[fi]
+      fOut[fk] = _effectivePendingVal(t, "fonts", fk)
+    }
+    draftThemeFonts = fOut
+
+    var sOut = {}
+    var baseT = committedThemeBases[t] || {}
+    var covT = committedThemeOv[t] || {}
+    var tDelta = pendingThemeOvDelta[t] || {}
+    var seen = {}
+    var sources = [_builtinThemeSettingsDefaults, baseT, covT, pendingAllOvDelta, tDelta]
+    for (var si = 0; si < sources.length; si++) {
+      var m = sources[si] || {}
+      for (var k in m) {
+        if (k.indexOf("roles.") === 0 || k.indexOf("apps.") === 0 || seen[k]) continue
+        seen[k] = true
+        var eff = _effectivePendingVal(t, "theme", k)
+        if (eff !== undefined && eff !== null && String(eff).trim() !== "") sOut[k] = eff
+      }
+    }
+    draftThemeSettings = sOut
+    draftAllTouchedKeys = {}
+    draftAllResetKeys = {}
   }
 
   function ensureFontFamiliesLoaded() {
     if (root._fontsLoaded) return
     root._fontsLoaded = true
     var fonts = SystemCore.listFontFamilies()
-    if (fonts && fonts.length > 0) root.fontFamilies = fonts.slice(0, 120)
+    if (fonts && fonts.length > 0) root.fontFamilies = fonts
+  }
+
+  function requestFontLauncher(title, currentFamily, callback) {
+    ensureFontFamiliesLoaded()
+    root.fontPickerOpen = true
+    root.fontLauncherRequested(String(title || "Select Font"), String(currentFamily || ""), callback)
+  }
+
+  function releaseTransientMemory() {
+    root._fontsLoaded = false
+    root.fontFamilies = ["JetBrainsMono Nerd Font", "monospace"]
+    if (!root.hasPendingChanges) {
+      root.committedThemeBases = ({})
+      root.committedThemeFontsOv = ({})
+      root.committedThemeOv = ({})
+      root.draftThemeFonts = ({})
+      root.draftThemeSettings = ({})
+    }
   }
 
   function refreshEnvironment() {
     root.themes = SystemCore.listThemes(repoThemesDir, userThemesDir)
+    if (!monitorScaleProc.running) monitorScaleProc.running = true
 
-    var shellRaw = SystemCore.readFileText(root.userShellPath)
-    root.userShellOverrides = shellRaw ? SystemCore.parseShellToml(shellRaw) : ({})
+    // Perform idempotent one-time legacy split migration if shell.toml or hypr-overrides.lua exists
+    var activeName = String(currentTheme || "").trim()
+    if (!activeName) {
+      var rawNm = SystemCore.readFileText(root.currentThemePath)
+      activeName = String(rawNm || "").trim() || (root.themes.length > 0 ? root.themes[0] : "monochrome")
+    }
+    if (SystemCore.migrateLegacySettings(root.hvConfigDir, activeName)) {
+      ThemeStore.loadUserShell("")
+    }
 
-    var hyprRaw = SystemCore.readFileText(root.hyprOverridesPath)
-    root.hyprState = hyprRaw ? SystemCore.parseHyprOverrides(hyprRaw) : SystemCore.defaultHyprOverrides()
+    var gShellRaw = SystemCore.readFileText(root.globalShellPath)
+    root.globalShellOverrides = gShellRaw ? SystemCore.parseShellToml(gShellRaw) : ({})
 
-    root.committedBarConfig = Util.cloneJson(ShellConfig.barConfig || ShellConfig.builtinShellConfig.bar)
+    var gHyprRaw = SystemCore.readFileText(root.hyprGlobalPath)
+    root.hyprGlobalState = gHyprRaw ? SystemCore.parseHyprGlobal(gHyprRaw) : SystemCore.defaultHyprGlobal()
+
+    root.committedBarConfig = _structuralBar(ShellConfig.barConfig)
+
+    var bases = {}
+    var fontsOv = {}
+    var themeOv = {}
+    for (var i = 0; i < root.themes.length; i++) {
+      var t = root.themes[i]
+      bases[t] = SystemCore.loadThemeBaseValues(root.repoThemesDir, root.userThemesDir, t)
+      var fRaw = SystemCore.readFileText(root.themeOverridesDir + "/" + t + "/fonts.toml")
+      fontsOv[t] = fRaw ? SystemCore.parseShellToml(fRaw) : ({})
+      var tRaw = SystemCore.readFileText(root.themeOverridesDir + "/" + t + "/theme.toml")
+      themeOv[t] = tRaw ? SystemCore.parseShellToml(tRaw) : ({})
+    }
+    root.committedThemeBases = bases
+    root.committedThemeFontsOv = fontsOv
+    root.committedThemeOv = themeOv
+
     themeNameFile.reload()
 
     if (!root._hasPendingBaseline || !root.hasPendingChanges) {
       root.pendingTheme = root.currentTheme
-      root.pendingShellOverrides = Util.cloneJson(root.userShellOverrides)
-      root.pendingBarConfig = Util.cloneJson(root.committedBarConfig)
-      root.pendingHyprState = Util.cloneJson(root.hyprState)
+      root.pendingGlobalShell = Util.cloneJson(root.globalShellOverrides)
+      root.pendingHyprGlobal = Util.cloneJson(root.hyprGlobalState)
+      root.pendingBarConfig = _structuralBar(root.committedBarConfig)
+      root.pendingThemeFontsDelta = ({})
+      root.pendingThemeOvDelta = ({})
+      root.pendingAllFontsDelta = ({})
+      root.pendingAllOvDelta = ({})
+      if (!root.targetScope || (root.targetScope !== allThemesToken && root.themes.indexOf(root.targetScope) < 0)) {
+        root.targetScope = root.currentTheme
+      }
       root._hasPendingBaseline = true
       root._rebuildPendingItems()
     }
     root._syncDraftFromPending()
   }
 
-  function _resolveShellIn(overrideMap, keys, fallback) {
-    var base = ThemeStore.themeShellValues || {}
-    var ov = overrideMap || {}
-    var list = Array.isArray(keys) ? keys : [keys]
-    for (var i = 0; i < list.length; ++i) {
-      var k = list[i]
-      var raw = (k in ov) ? ov[k] : base[k]
-      if (raw !== undefined && raw !== null) {
-        var s = String(raw).trim()
-        if (s.length > 0) return raw
-      }
-    }
-    return fallback
-  }
-
-  function draftShellStr(keys, fallback) {
-    var v = _resolveShellIn(draftShellOverrides, keys, fallback)
-    return v === undefined || v === null ? fallback : String(v).trim()
-  }
-
-  function draftShellInt(keys, fallback) {
-    var v = _resolveShellIn(draftShellOverrides, keys, undefined)
-    if (v === undefined) return fallback
-    var n = parseInt(String(v), 10)
-    return isFinite(n) ? n : fallback
-  }
-
-  function draftShellReal(keys, fallback) {
-    var v = _resolveShellIn(draftShellOverrides, keys, undefined)
-    if (v === undefined) return fallback
-    var n = Number(v)
-    return isFinite(n) ? n : fallback
-  }
-
-  function draftShellBool(keys, fallback) {
-    var v = _resolveShellIn(draftShellOverrides, keys, undefined)
-    if (v === undefined || v === null) return fallback
-    var low = String(v).trim().toLowerCase()
-    if (low === "true" || low === "1" || low === "yes" || low === "on") return true
-    if (low === "false" || low === "0" || low === "no" || low === "off") return false
-    return fallback
-  }
-
-  function draftShellHasKey(fullKey) {
-    return !!(draftShellOverrides && (fullKey in draftShellOverrides))
-  }
-
-  function _setShellIn(targetMap, fullKey, value) {
-    var next = Util.cloneJson(targetMap || {})
-    if (value === undefined || value === null || String(value).trim() === "") {
-      delete next[fullKey]
-    } else {
-      next[fullKey] = value
-    }
-    return next
-  }
-
-  function setDraftTheme(slug) {
-    var name = String(slug || "").trim()
-    if (name) draftTheme = name
-  }
-
-  function setDraftShellOverride(fullKey, value) {
-    draftShellOverrides = _setShellIn(draftShellOverrides, fullKey, value)
-  }
-
-  function setDraftBarField(key, value) {
-    var next = Util.cloneJson(draftBarConfig || ShellConfig.builtinShellConfig.bar)
-    next[key] = value
-    draftBarConfig = next
-  }
-
-  function draftHasBarWidget(region, widgetId) {
-    return SystemCore.layoutHasWidget(draftBarConfig ? draftBarConfig.layout : null, region, widgetId)
-  }
-
-  function toggleDraftBarWidget(region, widgetId, enabled) {
-    var next = Util.cloneJson(draftBarConfig || ShellConfig.builtinShellConfig.bar)
-    if (widgetId === "hyprvibe.clock" && !enabled) {
-      var prevFmt = _clockFormatOf(next)
-      if (_barHasClock(next) && prevFmt) _stashedClockFormat = prevFmt
-    }
-    next.layout = Util.cloneJson(SystemCore.toggleBarWidget(next.layout, region, widgetId, enabled))
-    if (widgetId === "hyprvibe.clock" && enabled) {
-      var restoreFmt = _stashedClockFormat || _clockFormatOf(committedBarConfig || ShellConfig.builtinShellConfig.bar)
-      var ctr = next.layout && Array.isArray(next.layout.center) ? next.layout.center : []
-      for (var i = 0; i < ctr.length; i++) {
-        if (ctr[i] && ctr[i].id === "hyprvibe.clock" && !ctr[i].format) ctr[i].format = restoreFmt
-      }
-    }
-    draftBarConfig = next
-  }
-
-  function moveDraftBarWidget(region, fromIndex, toIndex) {
-    var next = Util.cloneJson(draftBarConfig || ShellConfig.builtinShellConfig.bar)
-    next.layout = Util.cloneJson(SystemCore.moveBarWidget(next.layout, region, fromIndex, toIndex))
-    draftBarConfig = next
-  }
-
-  function setDraftClockFormat(fmt) {
-    var cleaned = String(fmt || "").trim()
-    if (!cleaned) return
-    var next = Util.cloneJson(draftBarConfig || ShellConfig.builtinShellConfig.bar)
-    var center = next.layout && Array.isArray(next.layout.center) ? next.layout.center : []
-    for (var i = 0; i < center.length; i++) {
-      if (center[i] && center[i].id === "hyprvibe.clock") center[i].format = cleaned
-    }
-    draftBarConfig = next
-  }
-
-  function draftClockFormat() {
-    var list = draftBarConfig && draftBarConfig.layout && Array.isArray(draftBarConfig.layout.center)
-      ? draftBarConfig.layout.center
-      : []
-    for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].id === "hyprvibe.clock" && list[i].format) return String(list[i].format)
-    }
-    return "ddd d MMM h:mm AP"
-  }
-
-  function setDraftHyprField(key, value) {
-    var next = Util.cloneJson(draftHyprState || SystemCore.defaultHyprOverrides())
-    next[key] = value
-    draftHyprState = next
-  }
-
-  function sectionDraftDirty(sectionId) {
-    var sec = normalizeSectionId(sectionId || activeSectionId)
-    if (sec === "global_theme") return String(draftTheme || "") !== String(pendingTheme || "")
-    if (sec === "qs_bar" && !_jsonEqual(draftBarConfig, pendingBarConfig)) return true
-
-    if (sec === "hypr_appearance" || sec === "hypr_behavior") {
-      var hKeys = _allShellKeys(draftHyprState, pendingHyprState)
-      for (var hi = 0; hi < hKeys.length; hi++) {
-        var hk = hKeys[hi]
-        if (hyprKeySection(hk) !== sec) continue
-        if (!_jsonEqual(draftHyprState[hk], pendingHyprState[hk])) return true
-      }
-      return false
-    }
-
-    var keys = _allShellKeys(draftShellOverrides, pendingShellOverrides)
-    for (var i = 0; i < keys.length; i++) {
-      var k = keys[i]
-      if (shellKeySection(k) !== sec) continue
-      if (((k in draftShellOverrides) !== (k in pendingShellOverrides))
-          || !_scalarEqual(draftShellOverrides[k], pendingShellOverrides[k])) {
-        return true
-      }
-    }
-    return false
+  function setTargetScope(scope) {
+    var next = String(scope || "").trim()
+    if (next !== allThemesToken && root.themes.indexOf(next) < 0) next = root.currentTheme
+    if (next === root.targetScope) return
+    root.targetScope = next
+    root._syncDraftFromPending()
   }
 
   function enterSection(sectionId) {
@@ -421,72 +523,435 @@ QtObject {
     root._syncDraftFromPending()
   }
 
+  // --- Global Readers / Mutators ---
+  function _resolveGlobalIn(map, keys, fallback) {
+    var list = Array.isArray(keys) ? keys : [keys]
+    for (var i = 0; i < list.length; ++i) {
+      var k = list[i]
+      if (map && (k in map) && String(map[k]).trim() !== "") return map[k]
+    }
+    return fallback
+  }
+
+  function draftGlobalStr(keys, fallback) {
+    var v = _resolveGlobalIn(draftGlobalShell, keys, fallback)
+    return v === undefined || v === null ? fallback : String(v).trim()
+  }
+
+  function draftGlobalInt(keys, fallback) {
+    var v = _resolveGlobalIn(draftGlobalShell, keys, undefined)
+    var n = v === undefined ? NaN : parseInt(String(v), 10)
+    return isFinite(n) ? n : fallback
+  }
+
+  function draftGlobalReal(keys, fallback) {
+    var v = _resolveGlobalIn(draftGlobalShell, keys, undefined)
+    var n = v === undefined ? NaN : Number(v)
+    return isFinite(n) ? n : fallback
+  }
+
+  function setDraftTheme(slug) {
+    var name = String(slug || "").trim()
+    if (name) draftTheme = name
+  }
+
+  function setDraftGlobalOverride(fullKey, value) {
+    var next = Util.cloneJson(draftGlobalShell || {})
+    if (value === undefined || value === null || String(value).trim() === "") delete next[fullKey]
+    else next[fullKey] = value
+    draftGlobalShell = next
+  }
+
+  function setDraftHyprGlobalField(key, value) {
+    var next = Util.cloneJson(draftHyprGlobal || SystemCore.defaultHyprGlobal())
+    next[key] = value
+    draftHyprGlobal = next
+  }
+
+  function setDraftBarField(key, value) {
+    var next = _structuralBar(draftBarConfig)
+    next[key] = value
+    draftBarConfig = next
+  }
+
+  function draftHasBarWidget(region, widgetId) {
+    return SystemCore.layoutHasWidget(draftBarConfig ? draftBarConfig.layout : null, region, widgetId)
+  }
+
+  function toggleDraftBarWidget(region, widgetId, enabled) {
+    var next = _structuralBar(draftBarConfig)
+    if (widgetId === "hyprvibe.clock" && !enabled) {
+      var prevFmt = _clockFormatOf(next)
+      if (_barHasClock(next) && prevFmt) _stashedClockFormat = prevFmt
+    }
+    next.layout = Util.cloneJson(SystemCore.toggleBarWidget(next.layout, region, widgetId, enabled))
+    if (widgetId === "hyprvibe.clock" && enabled) {
+      var restoreFmt = _stashedClockFormat || _clockFormatOf(committedBarConfig)
+      var ctr = next.layout && Array.isArray(next.layout.center) ? next.layout.center : []
+      for (var i = 0; i < ctr.length; i++) {
+        if (ctr[i] && ctr[i].id === "hyprvibe.clock" && !ctr[i].format) ctr[i].format = restoreFmt
+      }
+    }
+    draftBarConfig = next
+  }
+
+  function moveDraftBarWidget(region, fromIndex, toIndex) {
+    var next = _structuralBar(draftBarConfig)
+    next.layout = Util.cloneJson(SystemCore.moveBarWidget(next.layout, region, fromIndex, toIndex))
+    draftBarConfig = next
+  }
+
+  function setDraftClockFormat(fmt) {
+    var cleaned = String(fmt || "").trim()
+    if (!cleaned) return
+    var next = _structuralBar(draftBarConfig)
+    var center = next.layout && Array.isArray(next.layout.center) ? next.layout.center : []
+    for (var i = 0; i < center.length; i++) {
+      if (center[i] && center[i].id === "hyprvibe.clock") center[i].format = cleaned
+    }
+    draftBarConfig = next
+  }
+
+  function draftClockFormat() {
+    var list = draftBarConfig && draftBarConfig.layout && Array.isArray(draftBarConfig.layout.center)
+      ? draftBarConfig.layout.center : []
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === "hyprvibe.clock" && list[i].format) return String(list[i].format)
+    }
+    return "ddd d MMM h:mm AP"
+  }
+
+  // --- Per-Theme Readers / Mutators ---
+  function draftThemeFontStr(fullKey, fallback) {
+    var v = draftThemeFonts ? draftThemeFonts[fullKey] : undefined
+    return (v !== undefined && v !== null && String(v).trim() !== "") ? String(v).trim() : (fallback || "JetBrainsMono Nerd Font")
+  }
+
+  function draftThemeFontIsOverridden(fullKey) {
+    if (targetScope === allThemesToken) {
+      if (draftAllResetKeys && draftAllResetKeys[fullKey]) return false
+      for (var i = 0; i < themes.length; i++) {
+        var eff = _effectivePendingVal(themes[i], "fonts", fullKey)
+        if (!_scalarEqual(eff, _baseFontForTheme(themes[i], fullKey))) return true
+      }
+      return !!(draftAllTouchedKeys && draftAllTouchedKeys[fullKey])
+    }
+    return !_scalarEqual(draftThemeFontStr(fullKey, ""), _baseFontForTheme(effectiveTargetTheme, fullKey))
+  }
+
+  function setDraftThemeFont(fullKey, value) {
+    var cleaned = String(value || "").trim()
+    var next = Util.cloneJson(draftThemeFonts || {})
+    var t = effectiveTargetTheme
+    next[fullKey] = cleaned.length > 0 ? cleaned : _baseFontForTheme(t, fullKey)
+    draftThemeFonts = next
+    if (targetScope === allThemesToken) {
+      var touched = Util.cloneJson(draftAllTouchedKeys || {})
+      var resets = Util.cloneJson(draftAllResetKeys || {})
+      touched[fullKey] = true
+      if (cleaned.length === 0) resets[fullKey] = true
+      else delete resets[fullKey]
+      draftAllTouchedKeys = touched
+      draftAllResetKeys = resets
+    }
+  }
+
+  function _resolveThemeIn(keys, fallback) {
+    var list = Array.isArray(keys) ? keys : [keys]
+    for (var i = 0; i < list.length; ++i) {
+      var k = list[i]
+      var raw = draftThemeSettings ? draftThemeSettings[k] : undefined
+      if (raw !== undefined && raw !== null && String(raw).trim() !== "") return raw
+    }
+    return fallback
+  }
+
+  function draftThemeStr(keys, fallback) {
+    var v = _resolveThemeIn(keys, fallback)
+    return v === undefined || v === null ? fallback : String(v).trim()
+  }
+
+  function draftThemeInt(keys, fallback) {
+    var v = _resolveThemeIn(keys, undefined)
+    var n = v === undefined ? NaN : parseInt(String(v), 10)
+    return isFinite(n) ? n : fallback
+  }
+
+  function draftThemeReal(keys, fallback) {
+    var v = _resolveThemeIn(keys, undefined)
+    var n = v === undefined ? NaN : Number(v)
+    return isFinite(n) ? n : fallback
+  }
+
+  function draftThemeBool(keys, fallback) {
+    var v = _resolveThemeIn(keys, undefined)
+    if (v === undefined || v === null) return fallback
+    var low = String(v).trim().toLowerCase()
+    if (low === "true" || low === "1" || low === "yes" || low === "on") return true
+    if (low === "false" || low === "0" || low === "no" || low === "off") return false
+    return fallback
+  }
+
+  function setDraftThemeSetting(fullKey, value) {
+    var next = Util.cloneJson(draftThemeSettings || {})
+    var isEmpty = value === undefined || value === null || String(value).trim() === ""
+    if (isEmpty) delete next[fullKey]
+    else next[fullKey] = value
+    draftThemeSettings = next
+    if (targetScope === allThemesToken) {
+      var touched = Util.cloneJson(draftAllTouchedKeys || {})
+      var resets = Util.cloneJson(draftAllResetKeys || {})
+      touched[fullKey] = true
+      if (isEmpty) resets[fullKey] = true
+      else delete resets[fullKey]
+      draftAllTouchedKeys = touched
+      draftAllResetKeys = resets
+    }
+  }
+
+  function draftThemeHyprInt(field) {
+    var def = SystemCore.defaultHyprTheme()
+    return draftThemeInt(["hyprland." + field], def[field])
+  }
+
+  function draftThemeHyprReal(field) {
+    var def = SystemCore.defaultHyprTheme()
+    return draftThemeReal(["hyprland." + field], def[field])
+  }
+
+  function draftThemeHyprBool(field) {
+    var def = SystemCore.defaultHyprTheme()
+    return draftThemeBool(["hyprland." + field], def[field])
+  }
+
+  function setDraftThemeHyprField(field, value) {
+    setDraftThemeSetting("hyprland." + field, value)
+  }
+
+  // --- Dirty Checking, Save & Reset ---
+  function _sectionKeys(secId) {
+    var out = []
+    for (var k in _keySections) {
+      if (_keySections[k] === secId) out.push(k)
+    }
+    return out
+  }
+
+  function sectionDraftDirty(sectionId) {
+    var sec = normalizeSectionId(sectionId || activeSectionId)
+    if (sec === "global_theme") return String(draftTheme || "") !== String(pendingTheme || "")
+    if (sec === "global_bar") return !_jsonEqual(draftBarConfig, pendingBarConfig)
+    if (sec === "global_display") {
+      if (!_jsonEqual(draftHyprGlobal, pendingHyprGlobal)) return true
+      return ((("ui.scale" in draftGlobalShell) !== ("ui.scale" in pendingGlobalShell))
+        || !_scalarEqual(draftGlobalShell["ui.scale"], pendingGlobalShell["ui.scale"]))
+    }
+    if (sec === "global_launcher") {
+      var lkeys = _sectionKeys("global_launcher")
+      for (var li = 0; li < lkeys.length; li++) {
+        var lk = lkeys[li]
+        if (((lk in draftGlobalShell) !== (lk in pendingGlobalShell))
+            || !_scalarEqual(draftGlobalShell[lk], pendingGlobalShell[lk])) return true
+      }
+      return false
+    }
+
+    if (targetScope === allThemesToken) {
+      for (var tk in (draftAllTouchedKeys || {})) {
+        if (shellKeySection(tk) === sec) return true
+      }
+      return false
+    }
+
+    var t = effectiveTargetTheme
+    var keys = _sectionKeys(sec)
+    for (var ki = 0; ki < keys.length; ki++) {
+      var k = keys[ki]
+      var isFont = k.indexOf("roles.") === 0 || k.indexOf("apps.") === 0
+      var pVal = _effectivePendingVal(t, isFont ? "fonts" : "theme", k)
+      var dVal = isFont ? draftThemeFonts[k] : draftThemeSettings[k]
+      var pUndef = pVal === undefined || pVal === null || String(pVal).trim() === ""
+      var dUndef = dVal === undefined || dVal === null || String(dVal).trim() === ""
+      if (pUndef !== dUndef) return true
+      if (!pUndef && !_scalarEqual(dVal, pVal)) return true
+    }
+    return false
+  }
+
   function saveSectionDraft(sectionId) {
     var sec = normalizeSectionId(sectionId || activeSectionId)
     if (sec === "global_theme") {
       pendingTheme = draftTheme
-    } else if (sec === "qs_bar") {
-      pendingBarConfig = Util.cloneJson(draftBarConfig)
-    } else if (sec === "hypr_appearance" || sec === "hypr_behavior") {
-      var nextHypr = Util.cloneJson(pendingHyprState || SystemCore.defaultHyprOverrides())
-      var hKeys = _allShellKeys(draftHyprState, pendingHyprState)
-      for (var hi = 0; hi < hKeys.length; hi++) {
-        var hk = hKeys[hi]
-        if (hyprKeySection(hk) === sec) nextHypr[hk] = draftHyprState[hk]
+    } else if (sec === "global_bar") {
+      pendingBarConfig = _structuralBar(draftBarConfig)
+    } else if (sec === "global_display" || sec === "global_launcher") {
+      if (sec === "global_display") pendingHyprGlobal = Util.cloneJson(draftHyprGlobal)
+      var nextG = Util.cloneJson(pendingGlobalShell || {})
+      var gKeys = _sectionKeys(sec)
+      for (var gi = 0; gi < gKeys.length; gi++) {
+        var gk = gKeys[gi]
+        if (gk in draftGlobalShell) nextG[gk] = draftGlobalShell[gk]
+        else delete nextG[gk]
       }
-      pendingHyprState = nextHypr
+      pendingGlobalShell = nextG
+    } else if (targetScope === allThemesToken) {
+      var nextAllF = Util.cloneJson(pendingAllFontsDelta || {})
+      var nextAllO = Util.cloneJson(pendingAllOvDelta || {})
+      var nextPerF = Util.cloneJson(pendingThemeFontsDelta || {})
+      var nextPerO = Util.cloneJson(pendingThemeOvDelta || {})
+
+      for (var k in (draftAllTouchedKeys || {})) {
+        if (shellKeySection(k) !== sec) continue
+        var isFont = k.indexOf("roles.") === 0 || k.indexOf("apps.") === 0
+        var resetMode = !!draftAllResetKeys[k]
+        var val = resetMode ? null : (isFont ? draftThemeFonts[k] : draftThemeSettings[k])
+        if (!resetMode && (val === undefined || val === null || String(val).trim() === "")) val = null
+
+        if (isFont) {
+          nextAllF[k] = val
+          for (var ti = 0; ti < themes.length; ti++) {
+            if (nextPerF[themes[ti]]) delete nextPerF[themes[ti]][k]
+          }
+        } else {
+          nextAllO[k] = val
+          for (var ti2 = 0; ti2 < themes.length; ti2++) {
+            if (nextPerO[themes[ti2]]) delete nextPerO[themes[ti2]][k]
+          }
+        }
+      }
+      pendingAllFontsDelta = nextAllF
+      pendingAllOvDelta = nextAllO
+      pendingThemeFontsDelta = nextPerF
+      pendingThemeOvDelta = nextPerO
+    } else {
+      var t = effectiveTargetTheme
+      var nextPF = Util.cloneJson(pendingThemeFontsDelta || {})
+      var nextPO = Util.cloneJson(pendingThemeOvDelta || {})
+      if (!nextPF[t]) nextPF[t] = {}
+      if (!nextPO[t]) nextPO[t] = {}
+
+      var sKeys = _sectionKeys(sec)
+      for (var si = 0; si < sKeys.length; si++) {
+        var sk = sKeys[si]
+        var isF = sk.indexOf("roles.") === 0 || sk.indexOf("apps.") === 0
+        var curAllVal = _effectiveWithAllOnlyVal(t, isF ? "fonts" : "theme", sk)
+        var baseVal = isF ? _baseFontForTheme(t, sk) : _baseSettingForTheme(t, sk)
+        var dVal = isF ? draftThemeFonts[sk] : draftThemeSettings[sk]
+        var dUndef = dVal === undefined || dVal === null || String(dVal).trim() === ""
+        var aUndef = curAllVal === undefined || curAllVal === null || String(curAllVal).trim() === ""
+
+        if (dUndef && aUndef) {
+          if (isF) delete nextPF[t][sk]; else delete nextPO[t][sk]
+        } else if (!dUndef && !aUndef && _scalarEqual(dVal, curAllVal)) {
+          if (isF) delete nextPF[t][sk]; else delete nextPO[t][sk]
+        } else {
+          var bUndef = baseVal === undefined || baseVal === null || String(baseVal).trim() === ""
+          var isBase = (dUndef && bUndef) || (!dUndef && !bUndef && _scalarEqual(dVal, baseVal))
+          if (isF) nextPF[t][sk] = isBase ? null : dVal
+          else nextPO[t][sk] = isBase ? null : dVal
+        }
+      }
+      pendingThemeFontsDelta = nextPF
+      pendingThemeOvDelta = nextPO
     }
 
-    var nextOv = Util.cloneJson(pendingShellOverrides || {})
-    var keys = _allShellKeys(draftShellOverrides, pendingShellOverrides)
-    for (var i = 0; i < keys.length; i++) {
-      var k = keys[i]
-      if (shellKeySection(k) !== sec) continue
-      if (k in draftShellOverrides) nextOv[k] = draftShellOverrides[k]
-      else delete nextOv[k]
-    }
-    pendingShellOverrides = nextOv
     applyError = ""
     applyStatus = ""
+    _syncDraftFromPending()
     _rebuildPendingItems()
   }
 
   function resetSectionDraftToDefaults(sectionId) {
     var sec = normalizeSectionId(sectionId || activeSectionId)
-    var nextOv = Util.cloneJson(draftShellOverrides || {})
-    for (var k in nextOv) {
-      if (shellKeySection(k) === sec) delete nextOv[k]
-    }
-    draftShellOverrides = nextOv
-
     if (sec === "global_theme") {
-      draftTheme = root.currentTheme
-    } else if (sec === "qs_bar") {
-      draftBarConfig = Util.cloneJson(ShellConfig.builtinShellConfig.bar)
-    } else if (sec === "hypr_appearance" || sec === "hypr_behavior") {
-      var defaults = SystemCore.defaultHyprOverrides()
-      var nextHypr = Util.cloneJson(draftHyprState || defaults)
-      for (var hk in defaults) {
-        if (hyprKeySection(hk) === sec) nextHypr[hk] = defaults[hk]
+      draftTheme = currentTheme
+      return
+    }
+    if (sec === "global_bar") {
+      draftBarConfig = _structuralBar(ShellConfig.builtinShellConfig.bar)
+      return
+    }
+    if (sec === "global_display" || sec === "global_launcher") {
+      if (sec === "global_display") draftHyprGlobal = SystemCore.defaultHyprGlobal()
+      var nextG = Util.cloneJson(draftGlobalShell || {})
+      var gKeys = _sectionKeys(sec)
+      for (var gi = 0; gi < gKeys.length; gi++) delete nextG[gKeys[gi]]
+      draftGlobalShell = nextG
+      return
+    }
+
+    var t = effectiveTargetTheme
+    var sKeys = _sectionKeys(sec)
+    var nextDF = Util.cloneJson(draftThemeFonts || {})
+    var nextDO = Util.cloneJson(draftThemeSettings || {})
+    var touched = Util.cloneJson(draftAllTouchedKeys || {})
+    var resets = Util.cloneJson(draftAllResetKeys || {})
+
+    for (var si = 0; si < sKeys.length; si++) {
+      var sk = sKeys[si]
+      var isF = sk.indexOf("roles.") === 0 || sk.indexOf("apps.") === 0
+      if (isF) {
+        nextDF[sk] = _baseFontForTheme(t, sk)
+      } else {
+        var bVal = _baseSettingForTheme(t, sk)
+        if (bVal === undefined) delete nextDO[sk]
+        else nextDO[sk] = bVal
       }
-      draftHyprState = nextHypr
+      if (targetScope === allThemesToken) {
+        touched[sk] = true
+        resets[sk] = true
+      }
+    }
+    draftThemeFonts = nextDF
+    draftThemeSettings = nextDO
+    if (targetScope === allThemesToken) {
+      draftAllTouchedKeys = touched
+      draftAllResetKeys = resets
     }
   }
 
   function stageResetAllDefaults() {
-    pendingTheme = root.currentTheme
-    pendingShellOverrides = ({})
-    pendingBarConfig = Util.cloneJson(ShellConfig.builtinShellConfig.bar)
-    pendingHyprState = SystemCore.defaultHyprOverrides()
+    pendingTheme = currentTheme
+    pendingGlobalShell = ({})
+    pendingHyprGlobal = SystemCore.defaultHyprGlobal()
+    pendingBarConfig = _structuralBar(ShellConfig.builtinShellConfig.bar)
+    pendingThemeFontsDelta = ({})
+    pendingThemeOvDelta = ({})
+
+    var allFReset = {}
+    for (var fi = 0; fi < _fontKeys.length; fi++) {
+      var fk = _fontKeys[fi]
+      for (var ti = 0; ti < themes.length; ti++) {
+        var cF = committedThemeFontsOv[themes[ti]] || {}
+        if (fk in cF) { allFReset[fk] = null; break }
+      }
+    }
+    var allOReset = {}
+    for (var ti2 = 0; ti2 < themes.length; ti2++) {
+      var cO = committedThemeOv[themes[ti2]] || {}
+      for (var ok in cO) allOReset[ok] = null
+    }
+    pendingAllFontsDelta = allFReset
+    pendingAllOvDelta = allOReset
+
     _syncDraftFromPending()
     applyError = ""
     applyStatus = ""
     _rebuildPendingItems()
   }
 
-  function _formatVal(val) {
-    if (val === undefined || val === null || val === "") return "Default"
+  // --- Formatting & Pending Queue ---
+  function _formatVal(key, val) {
+    if (key === "hypr_global:monitor_scale" || key === "monitor_scale") {
+      var n = Number(val)
+      return (isFinite(n) && n > 0) ? (n.toFixed(2) + "x") : "Auto (Hardware default)"
+    }
+    if (val === null) return "Theme default"
+    if (val === undefined || String(val).trim() === "") return "Default"
     if (typeof val === "boolean") return val ? "On" : "Off"
+    var s = String(val).trim().toLowerCase()
+    if (s === "true") return "On"
+    if (s === "false") return "Off"
     return String(val)
   }
 
@@ -515,104 +980,135 @@ QtObject {
     var out = []
     if (pendingTheme && pendingTheme !== currentTheme) {
       out.push({
-        id: "theme:active",
-        kind: "theme",
-        sectionId: "global_theme",
-        sectionLabel: _sectionNames.global_theme,
-        key: "active",
-        label: "Active theme",
-        fromText: currentTheme || "(none)",
-        toText: pendingTheme
+        id: "theme:active", kind: "theme", scope: "global", scopeBadge: "GLOBAL",
+        sectionId: "global_theme", sectionLabel: _sectionNames.global_theme,
+        key: "active", label: "Active theme",
+        fromText: currentTheme || "(none)", toText: pendingTheme
       })
     }
 
-    var sKeys = _allShellKeys(userShellOverrides, pendingShellOverrides)
-    for (var i = 0; i < sKeys.length; i++) {
-      var sk = sKeys[i]
-      var inOld = sk in userShellOverrides
-      var inNew = sk in pendingShellOverrides
-      if (inOld === inNew && (!inOld || _scalarEqual(userShellOverrides[sk], pendingShellOverrides[sk]))) continue
-      var sec = shellKeySection(sk)
+    var gKeys = _allKeys(globalShellOverrides, pendingGlobalShell)
+    for (var gi = 0; gi < gKeys.length; gi++) {
+      var gk = gKeys[gi]
+      var inOld = gk in globalShellOverrides
+      var inNew = gk in pendingGlobalShell
+      if (inOld === inNew && (!inOld || _scalarEqual(globalShellOverrides[gk], pendingGlobalShell[gk]))) continue
+      var gSec = shellKeySection(gk)
       out.push({
-        id: "shell:" + sk,
-        kind: "shell",
-        sectionId: sec,
-        sectionLabel: _sectionNames[sec] || sec,
-        key: sk,
-        label: _keyLabels[sk] || sk,
-        fromText: inOld ? _formatVal(userShellOverrides[sk]) : "Theme default",
-        toText: inNew ? _formatVal(pendingShellOverrides[sk]) : "Theme default"
+        id: "global_shell:" + gk, kind: "globalShell", scope: "global", scopeBadge: "GLOBAL",
+        sectionId: gSec, sectionLabel: _sectionNames[gSec] || gSec,
+        key: gk, label: _keyLabels[gk] || gk,
+        fromText: inOld ? _formatVal(gk, globalShellOverrides[gk]) : "Default",
+        toText: inNew ? _formatVal(gk, pendingGlobalShell[gk]) : "Default"
       })
     }
 
-    var cb = committedBarConfig || ShellConfig.builtinShellConfig.bar
-    var pb = pendingBarConfig || ShellConfig.builtinShellConfig.bar
-    var barPairs = [
-      { k: "position", lbl: "Bar screen edge" },
-      { k: "autohide", lbl: "Autohide bar" },
-      { k: "transparent", lbl: "Transparent bar" }
-    ]
+    var ch = hyprGlobalState || SystemCore.defaultHyprGlobal()
+    var ph = pendingHyprGlobal || SystemCore.defaultHyprGlobal()
+    var hKeys = _allKeys(ch, ph)
+    for (var hi = 0; hi < hKeys.length; hi++) {
+      var hk = hKeys[hi]
+      if (_jsonEqual(ch[hk], ph[hk])) continue
+      out.push({
+        id: "hypr_global:" + hk, kind: "hyprGlobal", scope: "global", scopeBadge: "GLOBAL",
+        sectionId: "global_display", sectionLabel: _sectionNames.global_display,
+        key: hk, label: _keyLabels[hk] || hk,
+        fromText: _formatVal(hk, ch[hk]), toText: _formatVal(hk, ph[hk])
+      })
+    }
+
+    var cb = committedBarConfig
+    var pb = pendingBarConfig
+    var barPairs = [{ k: "position", lbl: "Bar screen edge" }, { k: "autohide", lbl: "Autohide bar" }]
     for (var bi = 0; bi < barPairs.length; bi++) {
       var bp = barPairs[bi]
       if (cb[bp.k] !== pb[bp.k]) {
         out.push({
-          id: "bar:" + bp.k,
-          kind: "barField",
-          sectionId: "qs_bar",
-          sectionLabel: _sectionNames.qs_bar,
-          key: bp.k,
-          label: bp.lbl,
-          fromText: _formatVal(cb[bp.k]),
-          toText: _formatVal(pb[bp.k])
+          id: "bar:" + bp.k, kind: "barField", scope: "global", scopeBadge: "GLOBAL",
+          sectionId: "global_bar", sectionLabel: _sectionNames.global_bar,
+          key: bp.k, label: bp.lbl, fromText: _formatVal(bp.k, cb[bp.k]), toText: _formatVal(bp.k, pb[bp.k])
         })
       }
     }
     if (_barHasClock(cb) && _barHasClock(pb)) {
-      var cFmt = _clockFormatOf(cb)
-      var pFmt = _clockFormatOf(pb)
+      var cFmt = _clockFormatOf(cb), pFmt = _clockFormatOf(pb)
       if (cFmt !== pFmt) {
         out.push({
-          id: "bar:clockFormat",
-          kind: "barClock",
-          sectionId: "qs_bar",
-          sectionLabel: _sectionNames.qs_bar,
-          key: "clockFormat",
-          label: "Clock format preset",
-          fromText: cFmt,
-          toText: pFmt
+          id: "bar:clockFormat", kind: "barClock", scope: "global", scopeBadge: "GLOBAL",
+          sectionId: "global_bar", sectionLabel: _sectionNames.global_bar,
+          key: "clockFormat", label: "Clock format preset", fromText: cFmt, toText: pFmt
         })
       }
     }
     if (!_jsonEqual(_layoutWithoutClockFmt(cb.layout), _layoutWithoutClockFmt(pb.layout))) {
       out.push({
-        id: "bar:layout",
-        kind: "barLayout",
-        sectionId: "qs_bar",
-        sectionLabel: _sectionNames.qs_bar,
-        key: "layout",
-        label: "Bar widgets & order",
-        fromText: "Current layout",
-        toText: "Updated layout"
+        id: "bar:layout", kind: "barLayout", scope: "global", scopeBadge: "GLOBAL",
+        sectionId: "global_bar", sectionLabel: _sectionNames.global_bar,
+        key: "layout", label: "Bar widgets & order", fromText: "Current layout", toText: "Updated layout"
       })
     }
 
-    var ch = hyprState || SystemCore.defaultHyprOverrides()
-    var ph = pendingHyprState || SystemCore.defaultHyprOverrides()
-    var hKeys = _allShellKeys(ch, ph)
-    for (var hi = 0; hi < hKeys.length; hi++) {
-      var hk = hKeys[hi]
-      if (_jsonEqual(ch[hk], ph[hk])) continue
-      var hSec = hyprKeySection(hk)
-      out.push({
-        id: "hypr:" + hk,
-        kind: "hypr",
-        sectionId: hSec,
-        sectionLabel: _sectionNames[hSec] || hSec,
-        key: hk,
-        label: _keyLabels[hk] || hk,
-        fromText: _formatVal(ch[hk]),
-        toText: _formatVal(ph[hk])
-      })
+    // All-Themes broadcast items (1 compact card per touched key)
+    var allGroups = [
+      { kind: "allFont", map: pendingAllFontsDelta },
+      { kind: "allTheme", map: pendingAllOvDelta }
+    ]
+    for (var ag = 0; ag < allGroups.length; ag++) {
+      var gm = allGroups[ag].map || {}
+      var ak = Object.keys(gm).sort()
+      for (var ai = 0; ai < ak.length; ai++) {
+        var key = ak[ai]
+        var sec = shellKeySection(key)
+        out.push({
+          id: allGroups[ag].kind + ":" + key,
+          kind: allGroups[ag].kind,
+          scope: "all",
+          scopeBadge: "ALL THEMES",
+          sectionId: sec,
+          sectionLabel: _sectionNames[sec] || sec,
+          key: key,
+          label: _keyLabels[key] || key,
+          fromText: "Per-theme values",
+          toText: gm[key] === null ? "Theme default (Reset)" : _formatVal(key, gm[key])
+        })
+      }
+    }
+
+    // Per-theme single-theme diffs
+    for (var ti = 0; ti < themes.length; ti++) {
+      var tn = themes[ti]
+      var tGroups = [
+        { kind: "themeFont", domain: "fonts", delta: pendingThemeFontsDelta[tn] || {} },
+        { kind: "themeSetting", domain: "theme", delta: pendingThemeOvDelta[tn] || {} }
+      ]
+      for (var tg = 0; tg < tGroups.length; tg++) {
+        var tMap = tGroups[tg].delta
+        var tKeys = Object.keys(tMap).sort()
+        for (var tki = 0; tki < tKeys.length; tki++) {
+          var tk = tKeys[tki]
+          var cOv = (tGroups[tg].domain === "fonts" ? committedThemeFontsOv[tn] : committedThemeOv[tn]) || {}
+          var baseVal = (tGroups[tg].domain === "fonts" ? _baseFontForTheme(tn, tk) : _baseSettingForTheme(tn, tk))
+          var fromVal = (tk in cOv) ? cOv[tk] : baseVal
+          var toVal = (tMap[tk] === null) ? baseVal : tMap[tk]
+          var same = (fromVal === undefined && toVal === undefined)
+            || (fromVal !== undefined && toVal !== undefined && _scalarEqual(fromVal, toVal))
+          if (same) continue
+          var tSec = shellKeySection(tk)
+          out.push({
+            id: tGroups[tg].kind + ":" + tn + ":" + tk,
+            kind: tGroups[tg].kind,
+            scope: tn,
+            scopeBadge: tn.toUpperCase(),
+            themeName: tn,
+            sectionId: tSec,
+            sectionLabel: _sectionNames[tSec] || tSec,
+            key: tk,
+            label: _keyLabels[tk] || tk,
+            fromText: _formatVal(tk, fromVal),
+            toText: tMap[tk] === null ? (_formatVal(tk, baseVal) + " (Default)") : _formatVal(tk, toVal)
+          })
+        }
+      }
     }
 
     pendingItems = out
@@ -622,38 +1118,52 @@ QtObject {
     if (!item || applying) return
     if (item.kind === "theme") {
       pendingTheme = currentTheme
-    } else if (item.kind === "shell") {
-      var nextOv = Util.cloneJson(pendingShellOverrides || {})
-      if (item.key in userShellOverrides) nextOv[item.key] = userShellOverrides[item.key]
-      else delete nextOv[item.key]
-      pendingShellOverrides = nextOv
+    } else if (item.kind === "globalShell") {
+      var nextG = Util.cloneJson(pendingGlobalShell || {})
+      if (item.key in globalShellOverrides) nextG[item.key] = globalShellOverrides[item.key]
+      else delete nextG[item.key]
+      pendingGlobalShell = nextG
+    } else if (item.kind === "hyprGlobal") {
+      var nextHG = Util.cloneJson(pendingHyprGlobal || SystemCore.defaultHyprGlobal())
+      nextHG[item.key] = hyprGlobalState[item.key]
+      pendingHyprGlobal = nextHG
     } else if (item.kind === "barField") {
-      var nextBarF = Util.cloneJson(pendingBarConfig || ShellConfig.builtinShellConfig.bar)
-      nextBarF[item.key] = (committedBarConfig || ShellConfig.builtinShellConfig.bar)[item.key]
-      pendingBarConfig = nextBarF
+      var nextBF = _structuralBar(pendingBarConfig)
+      nextBF[item.key] = committedBarConfig[item.key]
+      pendingBarConfig = nextBF
     } else if (item.kind === "barClock") {
-      var nextBarC = Util.cloneJson(pendingBarConfig || ShellConfig.builtinShellConfig.bar)
-      var oldFmt = _clockFormatOf(committedBarConfig || ShellConfig.builtinShellConfig.bar)
-      var ctrC = nextBarC.layout && Array.isArray(nextBarC.layout.center) ? nextBarC.layout.center : []
+      var nextBC = _structuralBar(pendingBarConfig)
+      var oldFmt = _clockFormatOf(committedBarConfig)
+      var ctrC = nextBC.layout && Array.isArray(nextBC.layout.center) ? nextBC.layout.center : []
       for (var ci = 0; ci < ctrC.length; ci++) {
         if (ctrC[ci] && ctrC[ci].id === "hyprvibe.clock") ctrC[ci].format = oldFmt
       }
-      pendingBarConfig = nextBarC
+      pendingBarConfig = nextBC
     } else if (item.kind === "barLayout") {
-      var nextBarL = Util.cloneJson(pendingBarConfig || ShellConfig.builtinShellConfig.bar)
-      var curFmt = _barHasClock(nextBarL)
-        ? _clockFormatOf(nextBarL)
-        : _clockFormatOf(committedBarConfig || ShellConfig.builtinShellConfig.bar)
-      nextBarL.layout = Util.cloneJson((committedBarConfig || ShellConfig.builtinShellConfig.bar).layout)
-      var ctrL = nextBarL.layout && Array.isArray(nextBarL.layout.center) ? nextBarL.layout.center : []
+      var nextBL = _structuralBar(pendingBarConfig)
+      var curFmt = _barHasClock(nextBL) ? _clockFormatOf(nextBL) : _clockFormatOf(committedBarConfig)
+      nextBL.layout = Util.cloneJson(committedBarConfig.layout)
+      var ctrL = nextBL.layout && Array.isArray(nextBL.layout.center) ? nextBL.layout.center : []
       for (var li = 0; li < ctrL.length; li++) {
         if (ctrL[li] && ctrL[li].id === "hyprvibe.clock") ctrL[li].format = curFmt
       }
-      pendingBarConfig = nextBarL
-    } else if (item.kind === "hypr") {
-      var nextHypr = Util.cloneJson(pendingHyprState || SystemCore.defaultHyprOverrides())
-      nextHypr[item.key] = hyprState[item.key]
-      pendingHyprState = nextHypr
+      pendingBarConfig = nextBL
+    } else if (item.kind === "allFont") {
+      var nextAF = Util.cloneJson(pendingAllFontsDelta || {})
+      delete nextAF[item.key]
+      pendingAllFontsDelta = nextAF
+    } else if (item.kind === "allTheme") {
+      var nextAO = Util.cloneJson(pendingAllOvDelta || {})
+      delete nextAO[item.key]
+      pendingAllOvDelta = nextAO
+    } else if (item.kind === "themeFont") {
+      var nextPF = Util.cloneJson(pendingThemeFontsDelta || {})
+      if (nextPF[item.themeName]) delete nextPF[item.themeName][item.key]
+      pendingThemeFontsDelta = nextPF
+    } else if (item.kind === "themeSetting") {
+      var nextPO = Util.cloneJson(pendingThemeOvDelta || {})
+      if (nextPO[item.themeName]) delete nextPO[item.themeName][item.key]
+      pendingThemeOvDelta = nextPO
     }
     _syncDraftFromPending()
     _rebuildPendingItems()
@@ -662,9 +1172,13 @@ QtObject {
   function discardAllPending() {
     if (applying) return
     pendingTheme = currentTheme
-    pendingShellOverrides = Util.cloneJson(userShellOverrides || {})
-    pendingBarConfig = Util.cloneJson(committedBarConfig || ShellConfig.builtinShellConfig.bar)
-    pendingHyprState = Util.cloneJson(hyprState || SystemCore.defaultHyprOverrides())
+    pendingGlobalShell = Util.cloneJson(globalShellOverrides || {})
+    pendingHyprGlobal = Util.cloneJson(hyprGlobalState || SystemCore.defaultHyprGlobal())
+    pendingBarConfig = _structuralBar(committedBarConfig)
+    pendingThemeFontsDelta = ({})
+    pendingThemeOvDelta = ({})
+    pendingAllFontsDelta = ({})
+    pendingAllOvDelta = ({})
     applyError = ""
     applyStatus = ""
     _syncDraftFromPending()
@@ -672,14 +1186,36 @@ QtObject {
   }
 
   function _resolveThemeCli() {
-    var candidates = [
-      home + "/.local/bin/hyprvibe-theme",
-      home + "/hyprvibe/bin/hyprvibe-theme"
-    ]
+    var candidates = [home + "/.local/bin/hyprvibe-theme", home + "/hyprvibe/bin/hyprvibe-theme"]
     for (var i = 0; i < candidates.length; i++) {
       if (SystemCore.pathExists(candidates[i])) return candidates[i]
     }
     return "hyprvibe-theme"
+  }
+
+  function _computeNextThemeOverrideMap(themeName, domain) {
+    var cOv = Util.cloneJson((domain === "fonts" ? committedThemeFontsOv[themeName] : committedThemeOv[themeName]) || {})
+    var aDelta = (domain === "fonts" ? pendingAllFontsDelta : pendingAllOvDelta) || {}
+    var tDelta = (domain === "fonts" ? pendingThemeFontsDelta[themeName] : pendingThemeOvDelta[themeName]) || {}
+    var maps = [aDelta, tDelta]
+    for (var mi = 0; mi < maps.length; mi++) {
+      var m = maps[mi]
+      for (var k in m) {
+        if (m[k] === null || m[k] === undefined || String(m[k]).trim() === "") delete cOv[k]
+        else cOv[k] = m[k]
+      }
+    }
+    // Strip redundant keys equal to that theme's factory defaults
+    for (var ck in cOv) {
+      var bVal = domain === "fonts" ? _baseFontForTheme(themeName, ck) : _baseSettingForTheme(themeName, ck)
+      if (bVal !== undefined && _scalarEqual(cOv[ck], bVal)) delete cOv[ck]
+    }
+    return cOv
+  }
+
+  function _writeOrRemoveToml(path, map) {
+    if (Object.keys(map || {}).length === 0) return SystemCore.deleteFileIfExists(path)
+    return SystemCore.writeFileAtomic(path, SystemCore.renderShellToml(map))
   }
 
   function _finalizeApply(ok, errMsg) {
@@ -692,18 +1228,28 @@ QtObject {
       return
     }
     if (snap) {
-      if (snap.themeChanged) currentTheme = snap.theme
-      userShellOverrides = Util.cloneJson(snap.shell)
-      committedBarConfig = Util.cloneJson(snap.bar)
-      hyprState = Util.cloneJson(snap.hypr)
+      if (snap.themeChanged) {
+        currentTheme = snap.theme
+        if (targetScope === snap.prevTheme) targetScope = snap.theme
+      }
+      globalShellOverrides = Util.cloneJson(snap.globalShell)
+      hyprGlobalState = Util.cloneJson(snap.hyprGlobal)
+      committedBarConfig = _structuralBar(snap.bar)
+      committedThemeFontsOv = Util.cloneJson(snap.fontsOvByTheme)
+      committedThemeOv = Util.cloneJson(snap.themeOvByTheme)
+
       pendingTheme = currentTheme
-      pendingShellOverrides = Util.cloneJson(userShellOverrides)
-      pendingBarConfig = Util.cloneJson(committedBarConfig)
-      pendingHyprState = Util.cloneJson(hyprState)
+      pendingGlobalShell = Util.cloneJson(globalShellOverrides)
+      pendingHyprGlobal = Util.cloneJson(hyprGlobalState)
+      pendingBarConfig = _structuralBar(committedBarConfig)
+      pendingThemeFontsDelta = ({})
+      pendingThemeOvDelta = ({})
+      pendingAllFontsDelta = ({})
+      pendingAllOvDelta = ({})
     }
     _syncDraftFromPending()
     _rebuildPendingItems()
-    if (snap && !snap.themeChanged && (snap.shellChanged || snap.hyprChanged)) {
+    if (snap && !snap.ranThemeSet && (snap.globalShellChanged || snap.hyprGlobalChanged)) {
       Quickshell.execDetached([_resolveThemeCli(), "sync-appearance"])
     }
     applyError = ""
@@ -714,14 +1260,28 @@ QtObject {
     if (applying || !hasPendingChanges) return
 
     var snapTheme = pendingTheme || currentTheme
-    var snapShell = Util.cloneJson(pendingShellOverrides || {})
-    var snapBar = Util.cloneJson(pendingBarConfig || ShellConfig.builtinShellConfig.bar)
-    var snapHypr = Util.cloneJson(pendingHyprState || SystemCore.defaultHyprOverrides())
-
+    var prevTheme = currentTheme
     var themeChanged = !!(snapTheme && snapTheme !== currentTheme)
-    var shellChanged = !_shellMapsEqual(snapShell, userShellOverrides)
+    var snapGlobalShell = Util.cloneJson(pendingGlobalShell || {})
+    var snapHyprGlobal = Util.cloneJson(pendingHyprGlobal || SystemCore.defaultHyprGlobal())
+    var snapBar = _structuralBar(pendingBarConfig)
+
+    var globalShellChanged = !_mapsEqual(snapGlobalShell, globalShellOverrides)
+    var hyprGlobalChanged = !_jsonEqual(snapHyprGlobal, hyprGlobalState)
     var barChanged = !_jsonEqual(snapBar, committedBarConfig)
-    var hyprChanged = !_jsonEqual(snapHypr, hyprState)
+
+    var nextFontsByT = {}
+    var nextThemeByT = {}
+    var touchedByT = {}
+    for (var i = 0; i < themes.length; i++) {
+      var tn = themes[i]
+      nextFontsByT[tn] = _computeNextThemeOverrideMap(tn, "fonts")
+      nextThemeByT[tn] = _computeNextThemeOverrideMap(tn, "theme")
+      touchedByT[tn] = !_mapsEqual(nextFontsByT[tn], committedThemeFontsOv[tn] || {})
+        || !_mapsEqual(nextThemeByT[tn], committedThemeOv[tn] || {})
+    }
+    var activeThemeTouched = !!touchedByT[snapTheme]
+    var needThemeSet = themeChanged || activeThemeTouched
 
     applying = true
     applyError = ""
@@ -729,46 +1289,60 @@ QtObject {
     _procErrText = ""
     _applySnapshot = {
       theme: snapTheme,
-      shell: snapShell,
+      prevTheme: prevTheme,
+      globalShell: snapGlobalShell,
+      hyprGlobal: snapHyprGlobal,
       bar: snapBar,
-      hypr: snapHypr,
+      fontsOvByTheme: nextFontsByT,
+      themeOvByTheme: nextThemeByT,
       themeChanged: themeChanged,
-      shellChanged: shellChanged,
+      globalShellChanged: globalShellChanged,
+      hyprGlobalChanged: hyprGlobalChanged,
       barChanged: barChanged,
-      hyprChanged: hyprChanged
+      ranThemeSet: needThemeSet
     }
 
-    SystemCore.ensureDir(home + "/.config/hyprvibe")
+    SystemCore.ensureDir(hvConfigDir)
+    SystemCore.ensureDir(themeOverridesDir)
 
-    if (shellChanged) {
-      if (!SystemCore.writeFileAtomic(root.userShellPath, SystemCore.renderShellToml(snapShell))) {
-        _finalizeApply(false, "Failed writing " + root.userShellPath)
-        return
-      }
+    if (globalShellChanged && !_writeOrRemoveToml(root.globalShellPath, snapGlobalShell)) {
+      _finalizeApply(false, "Failed writing " + root.globalShellPath)
+      return
     }
-
-    if (hyprChanged) {
-      if (!SystemCore.writeFileAtomic(root.hyprOverridesPath, SystemCore.renderHyprOverrides(snapHypr))) {
-        _finalizeApply(false, "Failed writing " + root.hyprOverridesPath)
-        return
-      }
+    if (hyprGlobalChanged && !SystemCore.writeFileAtomic(root.hyprGlobalPath, SystemCore.renderHyprGlobal(snapHyprGlobal))) {
+      _finalizeApply(false, "Failed writing " + root.hyprGlobalPath)
+      return
     }
-
     if (barChanged) {
       ShellConfig.beforeBarLayoutPersist()
-      ShellConfig.persistShellConfig({ version: 1, bar: Util.cloneJson(snapBar) })
+      var fullBar = Util.cloneJson(snapBar)
+      ShellConfig.persistShellConfig({ version: 1, bar: fullBar })
     }
 
-    if (shellChanged) {
-      ThemeStore.loadUserShell(SystemCore.renderShellToml(snapShell))
-      Style.syncDunstCornerRadius(true)
-      if (!themeChanged && !hyprChanged) Style.scheduleRefresh()
+    for (var ti = 0; ti < themes.length; ti++) {
+      var t = themes[ti]
+      if (!touchedByT[t]) continue
+      var ovDir = themeOverridesDir + "/" + t
+      SystemCore.ensureDir(ovDir)
+      if (!_writeOrRemoveToml(ovDir + "/fonts.toml", nextFontsByT[t])) {
+        _finalizeApply(false, "Failed writing " + ovDir + "/fonts.toml")
+        return
+      }
+      if (!_writeOrRemoveToml(ovDir + "/theme.toml", nextThemeByT[t])) {
+        _finalizeApply(false, "Failed writing " + ovDir + "/theme.toml")
+        return
+      }
     }
 
-    if (themeChanged) {
+    if (globalShellChanged) {
+      ThemeStore.loadGlobalShell(SystemCore.renderShellToml(snapGlobalShell))
+      if (!needThemeSet && !hyprGlobalChanged) Style.scheduleRefresh()
+    }
+
+    if (needThemeSet) {
       applyProc.command = [_resolveThemeCli(), "set", snapTheme]
       applyProc.running = true
-    } else if (hyprChanged) {
+    } else if (hyprGlobalChanged) {
       applyProc.command = ["hyprctl", "reload"]
       applyProc.running = true
     } else {
@@ -789,17 +1363,51 @@ QtObject {
         return
       }
       var snap = root._applySnapshot
-      if (snap && snap.shellChanged) {
-        ThemeStore.loadUserShell(SystemCore.renderShellToml(snap.shell))
+      if (snap && snap.ranThemeSet) {
+        var curColors = SystemCore.readFileText(ThemeStore.currentThemePath + "/colors.toml")
+        var curShell = SystemCore.readFileText(ThemeStore.currentThemePath + "/shell.toml")
+        if (curColors) ThemeStore.loadColors(curColors)
+        if (curShell) ThemeStore.loadShell(curShell)
+        var tOv = (snap.themeOvByTheme && snap.themeOvByTheme[snap.theme]) || {}
+        var bMap = root.committedThemeBases[snap.theme] || {}
+        var defH = SystemCore.defaultHyprTheme()
+        var rVal = ("hyprland.rounding" in tOv) ? tOv["hyprland.rounding"] : (("hyprland.rounding" in bMap) ? bMap["hyprland.rounding"] : defH.rounding)
+        var gVal = ("hyprland.gaps_out" in tOv) ? tOv["hyprland.gaps_out"] : (("hyprland.gaps_out" in bMap) ? bMap["hyprland.gaps_out"] : defH.gaps_out)
+        var bsVal = ("hyprland.border_size" in tOv) ? tOv["hyprland.border_size"] : (("hyprland.border_size" in bMap) ? bMap["hyprland.border_size"] : defH.border_size)
+        Style.hyprCornerRadius = Number(rVal)
+        Style.gapsOut = Number(gVal)
+        Style.borderSize = Number(bsVal)
       }
-      if (snap && snap.hyprChanged && snap.hypr) {
-        if (snap.hypr.rounding !== undefined) Style.hyprCornerRadius = Number(snap.hypr.rounding)
-        if (snap.hypr.gaps_out !== undefined) Style.gapsOut = Number(snap.hypr.gaps_out)
-        if (snap.hypr.border_size !== undefined) Style.borderSize = Number(snap.hypr.border_size)
+      if (snap && snap.globalShellChanged) {
+        ThemeStore.loadGlobalShell(SystemCore.renderShellToml(snap.globalShell))
       }
       Style.syncDunstCornerRadius(true)
       Style.refresh()
+      if (snap && snap.hyprGlobalChanged && !monitorScaleProc.running) monitorScaleProc.running = true
       root._finalizeApply(true, "")
+    }
+  }
+
+  property Process monitorScaleProc: Process {
+    id: monitorScaleProc
+    command: ["hyprctl", "-j", "monitors"]
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var arr = JSON.parse(String(text || "[]"))
+          if (Array.isArray(arr) && arr.length > 0) {
+            var mon = null
+            for (var i = 0; i < arr.length; i++) {
+              if (arr[i] && arr[i].focused) { mon = arr[i]; break }
+            }
+            if (!mon) mon = arr[0]
+            var sc = mon ? Number(mon.scale) : NaN
+            if (isFinite(sc) && sc > 0.2) root.detectedMonitorScale = Math.round(sc * 100) / 100
+          }
+        } catch (e) {}
+      }
     }
   }
 
@@ -810,6 +1418,10 @@ QtObject {
     var nextName = String(rawName || "").trim() || fallback
     var prev = root.currentTheme
     root.currentTheme = nextName
+    if (!root.targetScope || (!root.hasPendingChanges && root.targetScope === prev)) {
+      root.targetScope = nextName
+      root._syncDraftFromPending()
+    }
     if (!root._hasPendingBaseline || !root.hasPendingChanges || root.pendingTheme === prev) {
       root.pendingTheme = nextName
       if (!root.hasPendingChanges) root.draftTheme = nextName
@@ -825,8 +1437,24 @@ QtObject {
     onFileChanged: reload()
   }
 
+  property Connections shellConfigSync: Connections {
+    target: ShellConfig
+    function onBarConfigChanged() {
+      var prevStructural = root.committedBarConfig
+      var loadedStructural = root._structuralBar(ShellConfig.barConfig)
+      if (root._jsonEqual(prevStructural, loadedStructural)) return
+      root.committedBarConfig = loadedStructural
+      if (!root._hasPendingBaseline || !root.hasPendingChanges || root._jsonEqual(root.pendingBarConfig, prevStructural)) {
+        var wasBarDirty = !root._jsonEqual(root.draftBarConfig, root.pendingBarConfig)
+        root.pendingBarConfig = root._structuralBar(loadedStructural)
+        if (!wasBarDirty) root.draftBarConfig = root._structuralBar(loadedStructural)
+        root._rebuildPendingItems()
+      }
+    }
+  }
+
   Component.onCompleted: {
-    SystemCore.ensureDir(home + "/.config/hyprvibe")
+    SystemCore.ensureDir(hvConfigDir)
     refreshEnvironment()
   }
 }

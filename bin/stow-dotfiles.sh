@@ -20,6 +20,7 @@ USER_HOME="${USER_HOME:-$(resolve_user_home)}"
 PACKAGES=(
     btop
     dunst
+    fontconfig
     foot
     gtk-2.0
     gtk-3.0

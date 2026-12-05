@@ -177,6 +177,46 @@ function pickPanelSlot(candidates, focusedScreen) {
   return pickDrawnSlot(pool.map(function(row) { return row.slot }))
 }
 
+// Maintains a bounded sliding window of at most `maxVisible` workspace IDs
+// with directional hysteresis: shifts only when focus moves past either edge.
+function computeWorkspaceWindow(ids, focusedId, prevStartId, maxVisible) {
+  var list = Array.isArray(ids) && ids.length > 0 ? ids : [1]
+  var w = Math.max(1, Number(maxVisible) || 5)
+  if (list.length <= w) {
+    return { visible: list.slice(), startId: list[0] }
+  }
+
+  var start = 0
+  var anchor = Number(prevStartId)
+  if (isFinite(anchor)) {
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] >= anchor) {
+        start = i
+        break
+      }
+      start = i
+    }
+  }
+  var maxStart = list.length - w
+  if (start > maxStart) start = maxStart
+  if (start < 0) start = 0
+
+  var focusIdx = list.indexOf(focusedId)
+  if (focusIdx === -1) focusIdx = start
+  if (focusIdx < start) {
+    start = focusIdx
+  } else if (focusIdx >= start + w) {
+    start = focusIdx - w + 1
+  }
+  if (start > maxStart) start = maxStart
+  if (start < 0) start = 0
+
+  return {
+    visible: list.slice(start, start + w),
+    startId: list[start]
+  }
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     isDrawnSlot: isDrawnSlot,
@@ -194,6 +234,7 @@ if (typeof module !== "undefined") {
     expandPath: expandPath,
     customModuleSafeName: customModuleSafeName,
     customModuleType: customModuleType,
-    customModulePath: customModulePath
+    customModulePath: customModulePath,
+    computeWorkspaceWindow: computeWorkspaceWindow
   }
 }

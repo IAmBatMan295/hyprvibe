@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <dlfcn.h>
 #include <errno.h>
 #include <malloc.h>
 #include <sys/socket.h>
@@ -660,6 +661,11 @@ void LauncherModel::clear() {
     emit totalCountChanged();
   }
   QPixmapCache::clear();
+  using MallctlFn = int (*)(const char*, void*, size_t*, void*, size_t);
+  static const MallctlFn jeMallctl = reinterpret_cast<MallctlFn>(::dlsym(RTLD_DEFAULT, "mallctl"));
+  if (jeMallctl) {
+    jeMallctl("arena.4096.purge", nullptr, nullptr, nullptr, 0);
+  }
   ::malloc_trim(0);
 }
 

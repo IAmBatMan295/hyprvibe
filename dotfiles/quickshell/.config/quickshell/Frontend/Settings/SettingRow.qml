@@ -28,6 +28,7 @@ Item {
 
     Column {
       Layout.fillWidth: true
+      Layout.preferredWidth: 0
       Layout.minimumWidth: root.stacked ? 0 : Style.space(140)
       Layout.alignment: Qt.AlignVCenter
       spacing: Style.space(2)
@@ -57,6 +58,7 @@ Item {
 
     Item {
       id: controlSlot
+      clip: true
       readonly property int maxCtrlW: root.stacked ? Math.max(0, Math.round(rowGrid.width)) : Math.max(0, Math.round(rowGrid.width * 0.56))
       Layout.alignment: root.stacked ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
       Layout.maximumWidth: maxCtrlW

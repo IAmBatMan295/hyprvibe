@@ -14,6 +14,23 @@ Item {
 
   readonly property bool opened: panelController.open
   readonly property color barForeground: bar ? bar.barForeground : PanelStyle.foreground
+  property bool panelActiveGuard: true
+  property bool _panelHold: false
+  readonly property bool panelLoadedActive: (opened && panelActiveGuard) || _panelHold
+  property var panelItem: null
+
+  function handlePanelVisibility(panelObj) {
+    if (!opened && (!panelObj || !panelObj.visible) && _panelHold) {
+      _panelHold = false
+      Qt.callLater(gc)
+    }
+  }
+
+  function attachPanelLoader(loader) {
+    if (!loader || !loader.item) return
+    loader.item.visibleChanged.connect(function() { root.handlePanelVisibility(loader.item) })
+    handlePanelVisibility(loader.item)
+  }
 
   function open() { panelController.show() }
   function close() { panelController.hide() }
@@ -35,5 +52,12 @@ Item {
 
   PanelController {
     id: panelController
+  }
+
+  Connections {
+    target: panelController
+    function onOpenChanged() {
+      if (panelController.open && root.panelActiveGuard) root._panelHold = true
+    }
   }
 }

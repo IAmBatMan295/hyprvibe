@@ -24,7 +24,6 @@ Column {
   PanelSectionHeader {
     text: "ACTIVE THEME"
     foreground: PanelStyle.foreground
-    fontFamily: PanelStyle.fontFamily
   }
 
   Flow {

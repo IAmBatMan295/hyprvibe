@@ -40,10 +40,14 @@ QtObject {
   readonly property color trackFill: Util.alpha(foreground, 0.14)
 
   readonly property int cornerRadius: Math.max(0, ThemeStore.valInt(["panels.border-radius", "popups.border-radius"], Style.cornerRadius))
-  readonly property int padding: Math.max(4, ThemeStore.valInt(["panels.padding"], Style.space(12)))
-  readonly property int maxContentHeight: Math.max(200, ThemeStore.valInt(["panels.max-height"], Style.space(520)))
+  readonly property int padding: Style.resolveUiScaledInt(ThemeStore.firstSetValue(["panels.padding"]), Style.space(12), 4)
+  readonly property int maxContentHeight: Style.resolveUiScaledInt(ThemeStore.firstSetValue(["panels.max-height"]), Style.space(520), 200)
 
-  readonly property string fontFamily: ThemeStore.valStr(["panels.font-family", "popups.font-family", "font.panels-family"], Style.font.family)
+  readonly property string fontFamily: Style.font.bodyFamily
+  readonly property string bodyFontFamily: Style.font.bodyFamily
+  readonly property string headingFontFamily: Style.font.headingFamily
+  readonly property string monoFontFamily: Style.font.monoFamily
+  readonly property string iconFontFamily: Style.font.iconFamily
   readonly property int displayLargeSize: Style.font.displayLarge
   readonly property int displaySize: Style.font.display
   readonly property int headingSize: Math.max(8, ThemeStore.valInt(["panels.heading-size"], Style.font.heading))

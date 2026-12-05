@@ -16,7 +16,12 @@ Rectangle {
   property var palette: LauncherStyle.palette
 
   // Global + per-component typography & styling (wired cleanly from shell.toml [font]/[effects]/[launcher])
+  property real uiScale: 1.0
   property string fontFamily: "JetBrainsMono Nerd Font"
+  property string headingFontFamily: fontFamily
+  property string monoFontFamily: fontFamily
+  property string iconFontFamily: fontFamily
+  property bool renderItemFontPreview: false
   property int fontBaseSize: 13
   property int borderWidth: 3
   property int borderRadius: 0
@@ -66,13 +71,27 @@ Rectangle {
   readonly property color colRed: palette.red
   readonly property color colYellow: palette.yellow
 
+  function uiPx(v) { return Math.max(1, Math.round(Number(v) * root.uiScale)) }
+
   readonly property int rowSlots: root.dynamicHeight
                                   ? Math.max(1, Math.min(root.visibleLines, Math.max(1, root.model.count)))
                                   : Math.max(1, root.visibleLines)
-  readonly property int searchAreaHeight: root.showSearch ? Math.max(40, root.fontBaseSize + 28) : 0
-  readonly property int searchSepHeight: root.showSearch ? 14 : 0
-  readonly property int headerOnlyHeight: (!root.showSearch && root.showPrompt && root.promptText.length > 0) ? 48 : 0
-  readonly property int footerAreaHeight: root.showFooter ? 32 : 0
+  readonly property int searchAreaHeight: root.showSearch ? Math.max(root.uiPx(40), root.fontBaseSize + root.uiPx(28)) : 0
+  readonly property int searchSepHeight: root.showSearch ? root.uiPx(14) : 0
+  readonly property int headerOnlyHeight: (!root.showSearch && root.showPrompt && root.promptText.length > 0) ? root.uiPx(48) : 0
+  readonly property string focusedPreviewFamily: {
+    if (!root.renderItemFontPreview || root.model.count <= 0) return ""
+    const _depCount = root.model.count
+    const _depTotal = root.model.totalCount
+    const _depQuery = root.model.query
+    const idx = (root.selectedRow >= 0 && root.selectedRow < root.model.count) ? root.selectedRow : 0
+    const info = root.model.rowAt(idx)
+    return (info && info.actionValue) ? String(info.actionValue).trim() : ""
+  }
+  readonly property int staticFontPreviewHeight: Math.max(root.uiPx(156), Math.round(root.fontBaseSize * 9.5 + root.uiPx(28)))
+  readonly property int footerAreaHeight: root.showFooter
+    ? (footerDivider.Layout.preferredHeight + footerBox.Layout.preferredHeight)
+    : 0
 
   component HorizontalDivider: Item {
     id: divItem
@@ -98,7 +117,7 @@ Rectangle {
   }
 
   width: root.cardWidth
-  height: 32 + root.searchAreaHeight + root.searchSepHeight + root.headerOnlyHeight
+  height: root.uiPx(32) + root.searchAreaHeight + root.searchSepHeight + root.headerOnlyHeight
           + (root.rowSlots * root.rowHeight) + root.footerAreaHeight
   radius: root.borderRadius
   color: root.colBg
@@ -155,7 +174,7 @@ Rectangle {
 
   function moveSelection(delta: int): void {
     root.disarmHover()
-    listView._scrollAnimating = false
+    if (scroller) scroller.sync()
     const n = root.model.count
     if (n <= 0) return
     let next = root.selectedRow + delta
@@ -163,13 +182,13 @@ Rectangle {
     if (next >= n) next = n - 1
     root.selectedRow = next
     listView.positionViewAtIndex(next, ListView.Contain)
-    listView._targetScrollY = listView.contentY
+    if (scroller) scroller.sync()
   }
 
   function triggerRow(row: int): void {
     if (row >= 0 && row < root.model.count) {
       const info = root.model.rowAt(row)
-      root.model.recordLaunch(info.actionValue)
+      if (root.presetName === "drun") root.model.recordLaunch(info.actionValue)
       const formatted = root.model.formatSelection(row, root.resultFormat)
       root.accepted(formatted, info.label, row)
       return
@@ -233,11 +252,11 @@ Rectangle {
   function prepareOpen(animate: bool): void {
     const startIdx = Math.max(0, Math.min(root.initialRow, root.model.count - 1))
     root.disarmHover()
-    listView._scrollAnimating = false
+    if (scroller) scroller.sync()
     root.selectedRow = startIdx
     if (startIdx > 0) listView.positionViewAtIndex(startIdx, ListView.Center)
     else if (startIdx === 0) listView.positionViewAtIndex(0, ListView.Beginning)
-    listView._targetScrollY = listView.contentY
+    if (scroller) scroller.sync()
     if (root.model.query !== searchInput.text) {
       searchInput.text = root.model.query
     }
@@ -254,20 +273,20 @@ Rectangle {
     target: root.model
     function onModelReset(): void {
       root.disarmHover()
-      listView._scrollAnimating = false
+      if (scroller) scroller.sync()
       root.selectedRow = root.model.count > 0 ? 0 : -1
       if (root.selectedRow === 0) listView.positionViewAtIndex(0, ListView.Beginning)
-      listView._targetScrollY = listView.contentY
+      if (scroller) scroller.sync()
     }
     function onCountChanged(): void {
       if (root.model.count <= 0) {
         root.selectedRow = -1
       } else if (root.model.query.length > 0 || root.selectedRow < 0 || root.selectedRow >= root.model.count) {
         root.disarmHover()
-        listView._scrollAnimating = false
+        if (scroller) scroller.sync()
         root.selectedRow = 0
         listView.positionViewAtIndex(0, ListView.Beginning)
-        listView._targetScrollY = listView.contentY
+        if (scroller) scroller.sync()
       }
     }
     function onTotalCountChanged(): void {
@@ -282,7 +301,7 @@ Rectangle {
   ColumnLayout {
     id: rootColumn
     anchors.fill: parent
-    anchors.margins: 16
+    anchors.margins: root.uiPx(16)
     spacing: 0
 
     Rectangle {
@@ -309,7 +328,7 @@ Rectangle {
           dividerWidth: 0
           iconText: root.promptText
           iconColor: Qt.rgba(root.colDark.r, root.colDark.g, root.colDark.b, 1.0)
-          fontFamily: root.fontFamily
+          fontFamily: root.iconFontFamily
           fontSize: Math.max(10, root.fontBaseSize)
           fontBold: true
         }
@@ -385,7 +404,7 @@ Rectangle {
             dividerWidth: 0
             iconText: root.headerIcon.length > 0 ? root.headerIcon : ""
             iconColor: Qt.rgba(root.colDark.r, root.colDark.g, root.colDark.b, 1.0)
-            fontFamily: root.fontFamily
+            fontFamily: root.iconFontFamily
             fontSize: Math.max(11, root.fontBaseSize + 1)
           }
 
@@ -397,7 +416,7 @@ Rectangle {
             text: root.promptText
             textFormat: Text.PlainText
             color: root.colFgLight
-            font.family: root.fontFamily
+            font.family: root.headingFontFamily
             font.pixelSize: root.fontBaseSize
             font.bold: true
             elide: Text.ElideRight
@@ -422,8 +441,6 @@ Rectangle {
 
       ListView {
         id: listView
-        property real _targetScrollY: 0
-        property bool _scrollAnimating: false
         readonly property real maxScrollY: Math.max(0, Math.max(contentHeight, root.model.count * root.rowHeight) - height)
 
         anchors.fill: parent
@@ -441,8 +458,6 @@ Rectangle {
         ScrollBar.vertical: PanelScrollBar {
           id: launcherScroll
           policy: listView.contentHeight > listView.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
-          onPressedChanged: if (pressed) listView._scrollAnimating = false
-          onPositionChanged: if (pressed) listView._targetScrollY = listView.contentY
         }
 
         delegate: Item {
@@ -485,25 +500,25 @@ Rectangle {
             text: rowDelegate.rowNumber
             textFormat: Text.PlainText
             color: root.colFg
-            font.family: root.fontFamily
+            font.family: root.monoFontFamily
             font.pixelSize: Math.max(9, root.fontBaseSize - 2)
             font.bold: true
           }
 
           Item {
             visible: root.showIcons
-            Layout.preferredWidth: 20
-            Layout.preferredHeight: 20
+            Layout.preferredWidth: root.uiPx(20)
+            Layout.preferredHeight: root.uiPx(20)
 
             Image {
               id: rowIcon
               anchors.fill: parent
               visible: source.toString().length > 0
               asynchronous: true
-              cache: true
+              cache: false
               fillMode: Image.PreserveAspectFit
-              sourceSize.width: 20
-              sourceSize.height: 20
+              sourceSize.width: root.uiPx(20)
+              sourceSize.height: root.uiPx(20)
               source: {
                 void LauncherStyle.iconThemeGeneration
                 if (!root.showIcons || rowDelegate.icon.length === 0) return ""
@@ -531,14 +546,14 @@ Rectangle {
 
           Text {
             visible: root.showSubtext && rowDelegate.subtext.length > 0 && !root.centerText
-            Layout.maximumWidth: root.cardWidth * 0.34
+            Layout.maximumWidth: root.cardWidth * 0.36
             Layout.alignment: Qt.AlignVCenter
             elide: Text.ElideRight
             text: rowDelegate.subtext
             textFormat: Text.PlainText
             color: rowDelegate.isCurrent ? root.colFg : root.colMuted
-            font.family: root.fontFamily
-            font.pixelSize: Math.max(8, root.fontBaseSize - 3)
+            font.family: (root.renderItemFontPreview && rowDelegate.actionValue.length > 0) ? rowDelegate.actionValue : root.fontFamily
+            font.pixelSize: root.renderItemFontPreview ? Math.max(9, root.fontBaseSize - 1) : Math.max(8, root.fontBaseSize - 3)
           }
         }
 
@@ -559,49 +574,13 @@ Rectangle {
       }
     }
 
-    FrameAnimation {
-      id: scrollFrameAnim
-      running: listView.visible && listView._scrollAnimating && !launcherScroll.pressed
-      onTriggered: {
-        const dt = Math.min(0.05, Math.max(0.001, frameTime))
-        const maxY = listView.maxScrollY
-        const target = Math.max(0, Math.min(maxY, listView._targetScrollY))
-        const diff = target - listView.contentY
-        if (Math.abs(diff) <= 0.4) {
-          listView.contentY = target
-          listView._scrollAnimating = false
-        } else {
-          const k = 1.0 - Math.exp(-22.0 * dt)
-          listView.contentY = listView.contentY + diff * k
-        }
-      }
-    }
-
-    WheelHandler {
-      id: listWheel
-      blocking: true
-      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-      target: null
-
-      onWheel: event => {
-        const maxY = listView.maxScrollY
-        if (maxY <= 0) {
-          event.accepted = true
-          return
-        }
-        let step = 0
-        if (Math.abs(event.pixelDelta.y) > 0) {
-          step = -event.pixelDelta.y
-        } else if (event.angleDelta.y !== 0) {
-          step = -(event.angleDelta.y / 120.0) * root.rowHeight
-        }
-        if (step !== 0) {
-          const base = listView._scrollAnimating ? listView._targetScrollY : listView.contentY
-          listView._targetScrollY = Math.max(0, Math.min(maxY, base + step))
-          listView._scrollAnimating = true
-        }
-        event.accepted = true
-      }
+    SmoothWheelScroller {
+      id: scroller
+      target: listView
+      scrollBar: launcherScroll
+      wheelStepPx: root.rowHeight
+      customMaxScrollY: listView.maxScrollY
+      onScrolled: root.disarmHover()
     }
 
     HoverHandler {
@@ -612,8 +591,6 @@ Rectangle {
         if (hovered) {
           root._hoverAnchorX = point.scenePosition.x
           root._hoverAnchorY = point.scenePosition.y
-        } else {
-          root.selectedRow = root.model.count > 0 ? 0 : -1
         }
       }
 
@@ -641,24 +618,95 @@ Rectangle {
   }
 
     HorizontalDivider {
+      id: footerDivider
       shown: root.showFooter
     }
 
     Item {
+      id: footerBox
       visible: root.showFooter
       Layout.fillWidth: true
-      Layout.preferredHeight: root.showFooter ? 18 : 0
+      Layout.preferredHeight: root.showFooter
+        ? (root.renderItemFontPreview ? root.staticFontPreviewHeight : root.uiPx(18))
+        : 0
 
       RowLayout {
         anchors.fill: parent
+        visible: !root.renderItemFontPreview
         spacing: 8
 
         Text {
           text: root.presetName.toUpperCase() + "  " + root.model.count + "/" + root.model.totalCount
           textFormat: Text.PlainText
           color: root.colMuted
-          font.family: root.fontFamily
+          font.family: root.monoFontFamily
           font.pixelSize: Math.max(8, root.fontBaseSize - 3)
+        }
+      }
+
+      Rectangle {
+        id: previewFrame
+        anchors.fill: parent
+        clip: true
+        visible: root.renderItemFontPreview
+        radius: root.borderRadius > 0 ? Math.max(2, root.borderRadius - 2) : 0
+        color: root.colDark
+        border.width: 1
+        border.color: Qt.rgba(root.colAccent.r, root.colAccent.g, root.colAccent.b, 0.38)
+
+        Column {
+          id: previewCol
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.top: parent.top
+          anchors.topMargin: root.uiPx(10)
+          anchors.leftMargin: root.uiPx(12)
+          anchors.rightMargin: root.uiPx(12)
+          spacing: root.uiPx(4)
+
+          RowLayout {
+            width: parent.width
+            spacing: 8
+
+            Text {
+              Layout.fillWidth: true
+              text: "PREVIEW  ·  " + (root.focusedPreviewFamily.length > 0 ? root.focusedPreviewFamily : "None")
+              textFormat: Text.PlainText
+              color: root.colAccent
+              elide: Text.ElideRight
+              font.family: root.monoFontFamily
+              font.pixelSize: Math.max(8, root.fontBaseSize - 3)
+              font.bold: true
+            }
+
+            Text {
+              text: root.presetName.toUpperCase() + "  " + root.model.count + "/" + root.model.totalCount
+              textFormat: Text.PlainText
+              color: root.colMuted
+              font.family: root.monoFontFamily
+              font.pixelSize: Math.max(8, root.fontBaseSize - 3)
+            }
+          }
+
+          Repeater {
+            model: [
+              { txt: "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG", tint: root.colFgLight },
+              { txt: "the quick brown fox jumps over the lazy dog", tint: root.colFgLight },
+              { txt: "0123456789", tint: root.colFg },
+              { txt: "~!@#$%^&*()-_=+[]{};:'\",.<>/?\\|", tint: root.colMuted }
+            ]
+
+            delegate: Text {
+              required property var modelData
+              width: Math.max(200, root.cardWidth - root.uiPx(56))
+              wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
+              text: modelData.txt
+              color: modelData.tint
+              font.family: root.focusedPreviewFamily || root.fontFamily
+              font.pixelSize: root.fontBaseSize
+            }
+          }
         }
       }
     }

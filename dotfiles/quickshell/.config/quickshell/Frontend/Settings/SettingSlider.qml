@@ -53,7 +53,7 @@ SettingRow {
         return formatted + root.suffix
       }
       color: PanelStyle.mutedText
-      font.family: PanelStyle.fontFamily
+      font.family: PanelStyle.monoFontFamily
       font.pixelSize: PanelStyle.captionSize
       font.bold: true
     }

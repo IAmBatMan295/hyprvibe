@@ -9,7 +9,7 @@ Item {
 
   property string text: ""
   property color foreground: ThemeStore.foreground
-  property string fontFamily: Style.font.family
+  property string fontFamily: Style.font.headingFamily
   property real fontSize: Style.font.caption
   readonly property alias font: label.font
   readonly property alias topPadding: label.topPadding

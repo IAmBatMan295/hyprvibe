@@ -10,6 +10,7 @@ import qs.Frontend.Ui
 PanelShell {
   id: root
   moduleName: "hyprvibe.bluetooth"
+  panelItem: panelLoader.item
 
   readonly property real barEdgeInset: button.barEdgeInset
 
@@ -234,15 +235,22 @@ PanelShell {
     }
   }
 
-  KeyboardPanel {
-    id: panel
-    anchorItem: button
-    owner: root
-    bar: root.bar
-    open: root.opened
-    focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(390))
-    contentHeight: panel.fittedContentHeight(column.implicitHeight, panel.maxPanelContentHeight)
+  Loader {
+    id: panelLoader
+    active: root.panelLoadedActive
+    asynchronous: false
+    onLoaded: root.attachPanelLoader(panelLoader)
+
+    sourceComponent: Component {
+      KeyboardPanel {
+        id: panel
+        anchorItem: button
+        owner: root
+        bar: root.bar
+        open: root.opened
+        focusTarget: keyCatcher
+        contentWidth: panel.fittedContentWidth(Style.space(390))
+        contentHeight: panel.fittedContentHeight(column.implicitHeight, panel.maxPanelContentHeight)
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -317,7 +325,6 @@ PanelShell {
           PanelSectionHeader {
             text: "CONNECTED"
             foreground: PanelStyle.foreground
-            fontFamily: PanelStyle.fontFamily
           }
 
           Repeater {
@@ -352,6 +359,14 @@ PanelShell {
           ScrollBar.vertical: PanelScrollBar {
             id: deviceScroll
             policy: deviceListView.contentHeight > deviceListView.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+          }
+
+          SmoothWheelScroller {
+            parent: deviceListView
+            z: 5
+            target: deviceListView
+            scrollBar: deviceScroll
+            wheelStepPx: Style.space(48)
           }
 
           model: BluetoothService.scrollRows
@@ -393,7 +408,6 @@ PanelShell {
                 height: visible ? implicitHeight : 0
                 text: sectionTitle
                 foreground: PanelStyle.foreground
-                fontFamily: PanelStyle.fontFamily
               }
 
               DeviceRow {
@@ -421,6 +435,8 @@ PanelShell {
           wrapMode: Text.WordWrap
           width: parent.width
         }
+      }
+    }
       }
     }
   }
@@ -520,7 +536,7 @@ PanelShell {
         textFormat: Text.PlainText
         text: GlitchBus.panelGlyph(row.isConnected ? "󰂱" : "󰂯")
         color: row.statusColor
-        font.family: PanelStyle.fontFamily
+        font.family: PanelStyle.iconFontFamily
         font.pixelSize: Style.font.heading
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter

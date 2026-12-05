@@ -271,11 +271,9 @@ PanelWindow {
 
   // --- popout coordination (same-bar single-popout model) -----------------
 
-  // Coordinate on `open`, not `visible`. `visible` lags into the fade-out
-  // animation, which made ownership transfer to a sibling popup race.
-  onOpenChanged: {
-    _syncGlitchBus(open)
-    if (open) {
+  function _applyOpenState(isOpen) {
+    _syncGlitchBus(isOpen)
+    if (isOpen) {
       focusPrimed = false
       beginFocusPrime()
       if (cardHover.hovered) {
@@ -301,7 +299,7 @@ PanelWindow {
       focusPrimed = false
     }
     if (!bar) return
-    if (open) {
+    if (isOpen) {
       popoutSwitchClosing = false
       bar.requestPopout(coordinatorKey)
     } else {
@@ -310,6 +308,11 @@ PanelWindow {
       if (popoutSwitchClosing) closeSwitchTimer.restart()
     }
   }
+
+  // Coordinate on `open`, not `visible`. `visible` lags into the fade-out
+  // animation, which made ownership transfer to a sibling popup race.
+  onOpenChanged: _applyOpenState(open)
+  Component.onCompleted: { if (open) _applyOpenState(true) }
 
   Timer {
     id: noHoverDismissTimer
@@ -524,7 +527,10 @@ PanelWindow {
     }
 
     WheelHandler {
-      onWheel: root.registerPopupInteraction()
+      onWheel: event => {
+        event.accepted = false
+        root.registerPopupInteraction()
+      }
     }
 
     // Swallow clicks on the card so they don't bubble to the dismissal

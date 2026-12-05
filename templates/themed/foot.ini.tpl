@@ -1,4 +1,5 @@
 [main]
+font={{ font_terminal }}:size={{ font_terminal_size }},Symbols Nerd Font:size={{ font_terminal_size }}
 initial-color-theme={{ mode }}
 
 [colors-{{ mode }}]

@@ -32,7 +32,8 @@ BorderSurface {
   property color foreground: ThemeStore.foreground
   property color hoverColor: foreground
   property color accent: ThemeStore.accent
-  property string fontFamily: Style.font.family
+  property string fontFamily: Style.font.iconFamily
+  property string tooltipFontFamily: Style.font.bodyFamily
   property real fontSize: Style.font.icon
   property real size: Math.max(Style.space(22), fontSize + Style.spacing.sm * 2)
 
@@ -113,6 +114,6 @@ BorderSurface {
   PanelToolTip {
     visible: root.tooltipText !== "" && mouse.containsMouse
     text: root.tooltipText
-    fontFamily: root.fontFamily
+    fontFamily: root.tooltipFontFamily
   }
 }

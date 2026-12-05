@@ -33,6 +33,7 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
+    fontFamily: root.bar ? root.bar.monoFontFamily : BarStyle.monoFontFamily
     text: root.cpuFrequency
     tooltipText: "Usage: " + root.cpuUsage
     fontBold: false

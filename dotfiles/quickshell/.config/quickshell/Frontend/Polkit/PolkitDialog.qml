@@ -250,7 +250,7 @@ Item {
             dividerWidth: 0
             iconText: GlitchBus.panelGlyph(root.hasError ? "" : "")
             iconColor: Qt.rgba(root.headerDarkBackground.r, root.headerDarkBackground.g, root.headerDarkBackground.b, 1.0)
-            fontFamily: PanelStyle.fontFamily
+            fontFamily: PanelStyle.iconFontFamily
             fontSize: PanelStyle.titleSize
           }
 
@@ -267,7 +267,7 @@ Item {
               textFormat: Text.PlainText
               text: GlitchBus.panelText("Authenticate")
               color: Qt.lighter(root.textColor, 1.18)
-              font.family: PanelStyle.fontFamily
+              font.family: PanelStyle.headingFontFamily
               font.pixelSize: PanelStyle.subtitleSize
               font.bold: true
               elide: Text.ElideRight
@@ -291,7 +291,7 @@ Item {
                   textFormat: Text.PlainText
                   text: ""
                   color: root.accentColor
-                  font.family: PanelStyle.fontFamily
+                  font.family: PanelStyle.iconFontFamily
                   font.pixelSize: PanelStyle.captionSize
                   anchors.verticalCenter: parent.verticalCenter
                 }
@@ -361,7 +361,7 @@ Item {
             textFormat: Text.PlainText
             text: root.flow && root.flow.actionId ? root.flow.actionId : ""
             color: root.mutedText
-            font.family: PanelStyle.fontFamily
+            font.family: PanelStyle.monoFontFamily
             font.pixelSize: PanelStyle.captionSize
             elide: Text.ElideMiddle
           }
@@ -374,16 +374,30 @@ Item {
         spacing: Style.space(6)
         visible: root.showInputField
 
-        Text {
-          id: fingerprintLabel
+        RowLayout {
+          id: fingerprintRow
           width: parent.width
           visible: root.fingerprintHintVisible
-          textFormat: Text.PlainText
-          text: "󰈷  Touch fingerprint sensor or enter password"
-          color: root.mutedText
-          font.family: PanelStyle.fontFamily
-          font.pixelSize: PanelStyle.subtitleSize
-          wrapMode: Text.Wrap
+          spacing: Style.space(6)
+
+          Text {
+            textFormat: Text.PlainText
+            text: "󰈷"
+            color: root.accentColor
+            font.family: PanelStyle.iconFontFamily
+            font.pixelSize: PanelStyle.subtitleSize
+          }
+
+          Text {
+            id: fingerprintLabel
+            Layout.fillWidth: true
+            textFormat: Text.PlainText
+            text: "Touch fingerprint sensor or enter password"
+            color: root.mutedText
+            font.family: PanelStyle.fontFamily
+            font.pixelSize: PanelStyle.subtitleSize
+            wrapMode: Text.Wrap
+          }
         }
 
         RowLayout {

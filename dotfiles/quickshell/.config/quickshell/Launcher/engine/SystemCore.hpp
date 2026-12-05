@@ -48,6 +48,7 @@ public:
   Q_INVOKABLE QVariantMap readBatterySysfs(const QString& powerSupplyRoot = QString()) const;
   Q_INVOKABLE bool isMpdListening(const QString& procNetTcpPath = QString(),
                                   const QString& runtimeDir = QString()) const;
+  Q_INVOKABLE QVariantMap queryMpdStatus(const QString& runtimeDir = QString()) const;
 
   // Native audio (libpulse)
   Q_INVOKABLE void refreshAudioState();
@@ -72,13 +73,24 @@ public:
   Q_INVOKABLE QString syncIconTheme(const QString& iconThemeName = QString(),
                                     const QString& stateDirPath = QString());
   Q_INVOKABLE QStringList listFontFamilies() const;
+  static QStringList curateFontFamilies(const QStringList& raw);
   Q_INVOKABLE QString monospaceFontFamily() const;
+  Q_INVOKABLE QString iconFontFamily() const;
   Q_INVOKABLE QStringList listThemes(const QString& repoThemesDir,
                                      const QString& userThemesDir) const;
   Q_INVOKABLE bool pathExists(const QString& path) const;
   Q_INVOKABLE bool ensureDir(const QString& path) const;
   Q_INVOKABLE QString readFileText(const QString& path) const;
   Q_INVOKABLE bool writeFileAtomic(const QString& path, const QString& content) const;
+  Q_INVOKABLE bool deleteFileIfExists(const QString& path) const;
+  Q_INVOKABLE QString resolveThemeDir(const QString& repoThemesDir,
+                                      const QString& userThemesDir,
+                                      const QString& themeName) const;
+  Q_INVOKABLE QVariantMap loadThemeBaseValues(const QString& repoThemesDir,
+                                              const QString& userThemesDir,
+                                              const QString& themeName) const;
+  Q_INVOKABLE bool migrateLegacySettings(const QString& hvConfigDir,
+                                         const QString& activeTheme) const;
 
   // TOML, Hyprland Lua override, & bar widget layout codecs
   Q_INVOKABLE QVariantMap parseShellToml(const QString& raw) const;
@@ -86,6 +98,11 @@ public:
   Q_INVOKABLE QVariantMap defaultHyprOverrides() const;
   Q_INVOKABLE QVariantMap parseHyprOverrides(const QString& raw) const;
   Q_INVOKABLE QString renderHyprOverrides(const QVariantMap& rawState) const;
+  Q_INVOKABLE QVariantMap defaultHyprGlobal() const;
+  Q_INVOKABLE QVariantMap defaultHyprTheme() const;
+  Q_INVOKABLE QVariantMap normalizeHyprTheme(const QVariantMap& raw) const;
+  Q_INVOKABLE QVariantMap parseHyprGlobal(const QString& raw) const;
+  Q_INVOKABLE QString renderHyprGlobal(const QVariantMap& rawState) const;
   Q_INVOKABLE bool layoutHasWidget(const QVariantMap& layout,
                                   const QString& region,
                                   const QString& widgetId) const;

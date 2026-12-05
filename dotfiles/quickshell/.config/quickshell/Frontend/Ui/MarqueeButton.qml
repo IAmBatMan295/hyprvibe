@@ -38,6 +38,9 @@ Item {
 
   property real _pendingClickX: 0
   property real _scrollOffset: 0
+  property double _lastAnimMs: 0
+  property double _lastFallbackMs: 0
+  property bool _stallFallbackActive: false
 
   signal pressed(int button)
   signal singleClicked()
@@ -80,7 +83,52 @@ Item {
 
   function resetMarquee() {
     root._scrollOffset = 0
+    root._lastAnimMs = Date.now()
+    root._lastFallbackMs = root._lastAnimMs
+    root._stallFallbackActive = false
     marqueeTrack.x = 0
+  }
+
+  function _advanceBySeconds(dtSec) {
+    var span = root.wrapSpan
+    if (span <= 0) return
+    var speed = Math.max(10, root.marqueeSpeed)
+    root._scrollOffset = (root._scrollOffset + speed * dtSec) % span
+    marqueeTrack.x = -root._scrollOffset
+  }
+
+  function _recordFrameTick(frameTime) {
+    if (!root.shouldScroll || marqueeAnim.paused) return
+    var dt = Number(frameTime)
+    if (!isFinite(dt) || dt <= 0) return
+    root._lastAnimMs = Date.now()
+    root._stallFallbackActive = false
+    root._advanceBySeconds(Math.min(0.1, dt))
+  }
+
+  function _recoverIfStalled() {
+    if (!root.shouldScroll || marqueeAnim.paused) {
+      root._stallFallbackActive = false
+      return
+    }
+    var now = Date.now()
+    if (root._lastAnimMs <= 0) { root._lastAnimMs = now; return }
+    var elapsedMs = now - root._lastAnimMs
+    if (elapsedMs < 140) return
+    if (!root._stallFallbackActive) {
+      root._stallFallbackActive = true
+      root._lastFallbackMs = now
+      root._advanceBySeconds(Math.min(0.25, elapsedMs / 1000.0))
+    }
+  }
+
+  function _stepFallback() {
+    if (!root.shouldScroll || marqueeAnim.paused || !root._stallFallbackActive) return
+    var now = Date.now()
+    var prev = root._lastFallbackMs > 0 ? root._lastFallbackMs : now
+    root._lastFallbackMs = now
+    var dt = Math.min(0.1, Math.max(0.004, (now - prev) / 1000.0))
+    root._advanceBySeconds(dt)
   }
 
   onBarChanged: syncClickRegistration()
@@ -123,11 +171,12 @@ Item {
   }
   readonly property real viewportWidth: Math.max(0, width - scaledHorizontalMargin * 2)
   readonly property real textWidth: Math.ceil(Math.max(metrics.advanceWidth, metrics.boundingRect.width))
-  readonly property string displayText: (root.bar && root.bar.dataEffect && root.bar.dataEffect.active)
+  readonly property string displayText: (root.bar && root.bar.dataEffect && root.bar.dataEffect.active && !root.needsScroll)
     ? root.bar.dataEffect.scrambleText(root.text)
     : root.text
   readonly property bool needsScroll: text !== "" && viewportWidth > 0 && textWidth > viewportWidth
   readonly property bool shouldScroll: root.visible && root.needsScroll && !root.suspended
+  onShouldScrollChanged: if (shouldScroll) _lastAnimMs = Date.now()
   readonly property real wrapSpan: Math.max(1, root.textWidth + root.scaledMarqueeGap)
   // Distance from widget outer edge to the clipped marquee wrap viewport;
   // Bar.qml subtracts this from Style.gapsOut to keep widget margins symmetric
@@ -185,6 +234,23 @@ Item {
       }
     }
 
+    component MarqueeText: Text {
+      height: marqueeTrack.height
+      text: root.text
+      textFormat: Text.PlainText
+      color: root.resolvedColor
+      font.family: root.fontFamily
+      font.pixelSize: root.fontSize
+      font.bold: root.fontBold
+      renderType: Text.QtRendering
+      verticalAlignment: Text.AlignVCenter
+
+      Behavior on color {
+        enabled: !root.bar || root.bar.foregroundAnimationEnabled
+        ColorAnimation { duration: 160 }
+      }
+    }
+
     Item {
       id: marqueeTrack
       visible: root.needsScroll
@@ -192,42 +258,14 @@ Item {
       height: viewport.height
       width: root.textWidth * 2 + root.scaledMarqueeGap
 
-      Text {
+      MarqueeText {
         id: copyA
         x: 0
-        height: parent.height
-        text: root.displayText
-        textFormat: Text.PlainText
-        color: root.resolvedColor
-        font.family: root.fontFamily
-        font.pixelSize: root.fontSize
-        font.bold: root.fontBold
-        renderType: Text.NativeRendering
-        verticalAlignment: Text.AlignVCenter
-
-        Behavior on color {
-          enabled: !root.bar || root.bar.foregroundAnimationEnabled
-          ColorAnimation { duration: 160 }
-        }
       }
 
-      Text {
+      MarqueeText {
         id: copyB
         x: root.wrapSpan
-        height: parent.height
-        text: root.displayText
-        textFormat: Text.PlainText
-        color: root.resolvedColor
-        font.family: root.fontFamily
-        font.pixelSize: root.fontSize
-        font.bold: root.fontBold
-        renderType: Text.NativeRendering
-        verticalAlignment: Text.AlignVCenter
-
-        Behavior on color {
-          enabled: !root.bar || root.bar.foregroundAnimationEnabled
-          ColorAnimation { duration: 160 }
-        }
       }
     }
 
@@ -235,15 +273,40 @@ Item {
       id: marqueeAnim
       running: root.shouldScroll
       paused: root.pauseOnHover && root.hovered
-      onRunningChanged: if (!running) root.resetMarquee()
-      onTriggered: {
-        var span = root.wrapSpan
-        if (span <= 0) return
-        var dt = Math.min(0.1, Math.max(0, frameTime))
-        var speed = Math.max(10, root.marqueeSpeed)
-        root._scrollOffset = (root._scrollOffset + speed * dt) % span
-        marqueeTrack.x = -root._scrollOffset
+      onPausedChanged: {
+        if (!paused && running) {
+          root._lastAnimMs = Date.now()
+          root._lastFallbackMs = root._lastAnimMs
+        } else {
+          root._stallFallbackActive = false
+        }
       }
+      onRunningChanged: {
+        if (!running) root.resetMarquee()
+        else {
+          root._lastAnimMs = Date.now()
+          root._lastFallbackMs = root._lastAnimMs
+          root._stallFallbackActive = false
+        }
+      }
+      onTriggered: root._recordFrameTick(frameTime)
+    }
+
+    Timer {
+      id: marqueeWatchdog
+      interval: 160
+      repeat: true
+      running: marqueeAnim.running && !marqueeAnim.paused && !root._stallFallbackActive
+      onTriggered: root._recoverIfStalled()
+    }
+
+    // Smooth ~60fps wall-clock fallback active only when Wayland FrameAnimation stops ticking
+    Timer {
+      id: stallFallbackTimer
+      interval: 16
+      repeat: true
+      running: marqueeAnim.running && !marqueeAnim.paused && root._stallFallbackActive
+      onTriggered: root._stepFallback()
     }
   }
 

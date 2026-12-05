@@ -18,13 +18,21 @@ require("config.inputs")
 require("config.rules")
 require("config.binds")
 
--- Optional git-untracked user/Settings-GUI overrides loaded last so every Hyprland rule/var can be tuned cleanly.
-local user_override = (os.getenv("HOME") or "") .. "/.config/hyprvibe/hypr-overrides.lua"
-local f = io.open(user_override, "r")
-if f then
-  f:close()
-  local ok, err = pcall(dofile, user_override)
+-- Load per-theme Hyprland appearance overrides first, then global hardware/input overrides (with legacy fallback).
+local home_dir = os.getenv("HOME") or ""
+local function try_dofile(path)
+  local fh = io.open(path, "r")
+  if not fh then return false end
+  fh:close()
+  local ok, err = pcall(dofile, path)
   if not ok then
-    io.stderr:write("hypr-overrides.lua error: " .. tostring(err) .. "\n")
+    io.stderr:write(path .. " error: " .. tostring(err) .. "\n")
   end
+  return true
+end
+
+local loaded_theme_ov = try_dofile(home_dir .. "/.local/state/hyprvibe/current/hypr-theme.lua")
+local loaded_global_ov = try_dofile(home_dir .. "/.config/hyprvibe/hypr-global.lua")
+if not loaded_theme_ov and not loaded_global_ov then
+  try_dofile(home_dir .. "/.config/hyprvibe/hypr-overrides.lua")
 end

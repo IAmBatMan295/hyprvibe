@@ -7,8 +7,8 @@ import "."
 import "BorderGeometry.js" as Geometry
 
 // Central color palette & TOML override store for HyprVibe Quickshell surfaces.
-// Merges ~/.local/state/hyprvibe/current/shell.toml (theme base) with
-// ~/.config/hyprvibe/shell.toml (persistent user / Settings GUI overrides).
+// Merges ~/.local/state/hyprvibe/current/shell.toml (theme base + active per-theme overrides),
+// optional legacy ~/.config/hyprvibe/shell.toml, and ~/.config/hyprvibe/global-shell.toml.
 QtObject {
   id: root
 
@@ -25,6 +25,7 @@ QtObject {
 
   property var themeShellValues: ({})
   property var userShellValues: ({})
+  property var globalShellValues: ({})
   property var shellValues: ({})
 
   function pick(key, fallback) {
@@ -51,6 +52,18 @@ QtObject {
       }
     }
     return fallback
+  }
+
+  function firstSetValue(keys) {
+    var list = Array.isArray(keys) ? keys : [keys]
+    for (var i = 0; i < list.length; ++i) {
+      var v = shellValues[list[i]]
+      if (v !== undefined && v !== null) {
+        var s = String(v).trim()
+        if (s.length > 0) return s
+      }
+    }
+    return undefined
   }
 
   function valInt(keys, fallback) {
@@ -211,6 +224,7 @@ QtObject {
     var merged = {}
     for (var tk in themeShellValues) merged[tk] = themeShellValues[tk]
     for (var uk in userShellValues) merged[uk] = userShellValues[uk]
+    for (var gk in globalShellValues) merged[gk] = globalShellValues[gk]
     shellValues = merged
     Style.applyShellValues(merged)
   }
@@ -222,6 +236,11 @@ QtObject {
 
   function loadUserShell(raw) {
     userShellValues = parseShell(raw)
+    mergeShell()
+  }
+
+  function loadGlobalShell(raw) {
+    globalShellValues = parseShell(raw)
     mergeShell()
   }
 
@@ -250,5 +269,14 @@ QtObject {
     onLoaded: root.loadUserShell(text())
     onFileChanged: reload()
     onLoadFailed: root.loadUserShell("")
+  }
+  property FileView globalShellFile: FileView {
+    id: globalShellFile
+    path: root.home + "/.config/hyprvibe/global-shell.toml"
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.loadGlobalShell(text())
+    onFileChanged: reload()
+    onLoadFailed: root.loadGlobalShell("")
   }
 }

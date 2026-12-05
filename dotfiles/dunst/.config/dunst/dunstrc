@@ -69,4 +69,4 @@
     timeout = 5
 
 [urgency_critical]
-    timeout = 0
+    timeout = 5

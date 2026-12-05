@@ -10,6 +10,8 @@ import qs.Frontend.Ui
 PanelShell {
   id: root
   moduleName: "hyprvibe.power"
+  panelActiveGuard: PowerService.batteryPresent
+  panelItem: panelLoader.item
 
   readonly property real barEdgeInset: button.barEdgeInset
 
@@ -43,7 +45,7 @@ PanelShell {
       displayText: (root.bar && root.bar.dataEffect && root.bar.dataEffect.active)
         ? root.bar.dataEffect.scrambleGlyph(text)
         : text
-      fontFamily: button.fontFamily
+      fontFamily: PanelStyle.iconFontFamily
       fontSize: BarStyle.iconFont
       color: button.effectiveColor
     }
@@ -54,6 +56,7 @@ PanelShell {
     anchors.fill: parent
     bar: root.bar
     text: Math.round(PowerService.batteryFraction * 100) + "%"
+    fontFamily: root.bar ? root.bar.monoFontFamily : BarStyle.monoFontFamily
     fontSize: BarStyle.fontSize
     horizontalMargin: 6
     verticalPadding: 2
@@ -73,15 +76,22 @@ PanelShell {
     }
   }
 
-  KeyboardPanel {
-    id: panel
-    anchorItem: button
-    owner: root
-    bar: root.bar
-    open: root.opened && PowerService.batteryPresent
-    focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(370))
-    contentHeight: panel.fittedContentHeight(column.implicitHeight)
+  Loader {
+    id: panelLoader
+    active: root.panelLoadedActive
+    asynchronous: false
+    onLoaded: root.attachPanelLoader(panelLoader)
+
+    sourceComponent: Component {
+      KeyboardPanel {
+        id: panel
+        anchorItem: button
+        owner: root
+        bar: root.bar
+        open: root.opened && PowerService.batteryPresent
+        focusTarget: keyCatcher
+        contentWidth: panel.fittedContentWidth(Style.space(370))
+        contentHeight: panel.fittedContentHeight(column.implicitHeight)
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -127,7 +137,7 @@ PanelShell {
                 textFormat: Text.PlainText
                 text: GlitchBus.panelText(PowerService.batteryInfo.percentage || "—")
                 color: PanelStyle.lightForeground
-                font.family: PanelStyle.fontFamily
+                font.family: PanelStyle.headingFontFamily
                 font.pixelSize: PanelStyle.headingSize
                 font.bold: true
               }
@@ -142,7 +152,7 @@ PanelShell {
                     : (PowerService.batteryFull ? "Full" : (PowerService.batteryInfo.rate || ""))
                 )
                 color: PanelStyle.mutedText
-                font.family: PanelStyle.fontFamily
+                font.family: PanelStyle.monoFontFamily
                 font.pixelSize: PanelStyle.smallSize
                 font.bold: true
               }
@@ -209,6 +219,8 @@ PanelShell {
         }
       }
     }
+      }
+    }
   }
 
   component MetricCard: Rectangle {
@@ -245,7 +257,7 @@ PanelShell {
         textFormat: Text.PlainText
         text: GlitchBus.panelText(value)
         color: PanelStyle.lightForeground
-        font.family: PanelStyle.fontFamily
+        font.family: PanelStyle.monoFontFamily
         font.pixelSize: PanelStyle.bodySize
         font.bold: true
         elide: Text.ElideRight

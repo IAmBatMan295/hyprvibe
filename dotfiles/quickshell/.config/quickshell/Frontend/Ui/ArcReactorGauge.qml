@@ -1,10 +1,10 @@
 import QtQuick
+import QtQuick.Shapes
 import qs.Backend.Config
 
 // Micro Arc Reactor circular gauge for CPU speed & load.
-// Optimization: the outer HUD reticle paints ONCE onto Canvas and rotates pure
-// GPU via transform rotation (zero per-frame Canvas redraws); the inner load
-// arc only repaints during short ratio/color transitions after polling.
+// Pure GPU vector Shape arcs with 15 FPS stepped spin when active,
+// zero idle wakeups when suspended (fullscreen/gaming/hidden).
 Item {
   id: root
 
@@ -21,7 +21,7 @@ Item {
 
   readonly property real clampedRatio: Math.max(0, Math.min(1, ratio))
   readonly property color activeColor: Style.loadStateColor(clampedRatio, normalColor, urgentColor)
-  // Quantize speedRatio into 5 gears so noisy 0.1GHz fluctuations don't restart rotation mid-cycle
+  // Quantize speedRatio into 5 gears cleanly
   readonly property int _speedGear: Math.max(0, Math.min(4, Math.round(Math.max(0, Math.min(1, speedRatio)) * 4)))
   readonly property int spinDurationMs: 6400 - _speedGear * 900
   readonly property bool spinActive: visible && animate && !suspended
@@ -39,77 +39,85 @@ Item {
   implicitWidth: size
   implicitHeight: size
 
-  Canvas {
-    id: reticleCanvas
+  Shape {
+    id: reticleShape
     anchors.fill: parent
-    property color strokeColor: root.reticleColor
+    readonly property real cx: width / 2
+    readonly property real cy: height / 2
+    readonly property real rad: Math.max(2, Math.min(cx, cy) - 1.5)
+    readonly property real strokeW: Math.max(1.1, width * 0.068)
 
-    onWidthChanged: requestPaint()
-    onHeightChanged: requestPaint()
-    onStrokeColorChanged: requestPaint()
-    Component.onCompleted: requestPaint()
-
-    NumberAnimation on rotation {
+    Timer {
+      interval: 66
+      repeat: true
       running: root.spinActive
-      from: 0
-      to: 360
-      duration: root.spinDurationMs
-      loops: Animation.Infinite
+      onTriggered: reticleShape.rotation = (reticleShape.rotation + (360.0 * interval) / root.spinDurationMs) % 360.0
     }
 
-    onPaint: {
-      var ctx = getContext("2d")
-      ctx.reset()
-      var cx = width / 2
-      var cy = height / 2
-      var r = Math.max(2, Math.min(cx, cy) - 1.5)
-      ctx.strokeStyle = strokeColor
-      ctx.lineWidth = Math.max(1.1, width * 0.068)
-      ctx.lineCap = "round"
-      ctx.beginPath()
-      ctx.arc(cx, cy, r, -0.4, Math.PI * 0.65)
-      ctx.stroke()
-      ctx.beginPath()
-      ctx.arc(cx, cy, r, Math.PI - 0.3, Math.PI * 1.6)
-      ctx.stroke()
+    ShapePath {
+      fillColor: "transparent"
+      strokeColor: root.reticleColor
+      strokeWidth: reticleShape.strokeW
+      capStyle: ShapePath.RoundCap
+
+      PathAngleArc {
+        centerX: reticleShape.cx
+        centerY: reticleShape.cy
+        radiusX: reticleShape.rad
+        radiusY: reticleShape.rad
+        startAngle: -23
+        sweepAngle: 140
+      }
+
+      PathAngleArc {
+        centerX: reticleShape.cx
+        centerY: reticleShape.cy
+        radiusX: reticleShape.rad
+        radiusY: reticleShape.rad
+        startAngle: 163
+        sweepAngle: 125
+        moveToStart: true
+      }
     }
   }
 
-  Canvas {
-    id: arcCanvas
+  Shape {
+    id: arcShape
     anchors.fill: parent
-    property real sweepRatio: root.animatedRatio
-    property color fgColor: root.activeColor
-    property color bgTrackColor: root.trackColor
+    readonly property real cx: width / 2
+    readonly property real cy: height / 2
+    readonly property real rad: Math.max(2, Math.min(cx, cy) * 0.56)
+    readonly property real strokeW: Math.max(1.8, width * 0.13)
 
-    onWidthChanged: requestPaint()
-    onHeightChanged: requestPaint()
-    onSweepRatioChanged: requestPaint()
-    onFgColorChanged: requestPaint()
-    onBgTrackColorChanged: requestPaint()
-    Component.onCompleted: requestPaint()
+    ShapePath {
+      fillColor: "transparent"
+      strokeColor: root.trackColor
+      strokeWidth: arcShape.strokeW
+      capStyle: ShapePath.FlatCap
 
-    onPaint: {
-      var ctx = getContext("2d")
-      ctx.reset()
-      var cx = width / 2
-      var cy = height / 2
-      var r = Math.max(2, Math.min(cx, cy) * 0.56)
-      var lw = Math.max(1.8, width * 0.13)
+      PathAngleArc {
+        centerX: arcShape.cx
+        centerY: arcShape.cy
+        radiusX: arcShape.rad
+        radiusY: arcShape.rad
+        startAngle: 0
+        sweepAngle: 360
+      }
+    }
 
-      ctx.beginPath()
-      ctx.arc(cx, cy, r, 0, Math.PI * 2)
-      ctx.strokeStyle = bgTrackColor
-      ctx.lineWidth = lw
-      ctx.stroke()
+    ShapePath {
+      fillColor: "transparent"
+      strokeColor: root.animatedRatio > 0.005 ? root.activeColor : "transparent"
+      strokeWidth: arcShape.strokeW
+      capStyle: ShapePath.RoundCap
 
-      if (sweepRatio > 0.005) {
-        ctx.beginPath()
-        ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * sweepRatio)
-        ctx.strokeStyle = fgColor
-        ctx.lineWidth = lw
-        ctx.lineCap = "round"
-        ctx.stroke()
+      PathAngleArc {
+        centerX: arcShape.cx
+        centerY: arcShape.cy
+        radiusX: arcShape.rad
+        radiusY: arcShape.rad
+        startAngle: -90
+        sweepAngle: Math.max(0.1, 360.0 * root.animatedRatio)
       }
     }
   }

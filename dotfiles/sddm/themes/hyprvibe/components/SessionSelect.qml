@@ -64,6 +64,7 @@ Item {
     property color mutedColor
     property color borderColor
     property string fontFamily
+    property string iconFontFamily: fontFamily
 
     // Box with 1px border, no background change on hover, both icon & text hover to accent
     Rectangle {
@@ -83,7 +84,7 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: ""
-                font.family: root.fontFamily
+                font.family: root.iconFontFamily
                 font.pixelSize: 15
                 color: headerArea.containsMouse ? root.accentColor : root.textColor
             }

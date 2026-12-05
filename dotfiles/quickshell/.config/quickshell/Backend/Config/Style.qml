@@ -14,14 +14,18 @@ QtObject {
   readonly property int cornerRadius: cornerRadiusOverride >= 0 ? cornerRadiusOverride : hyprCornerRadius
   readonly property string dunstOverridePath: Quickshell.env("HOME") + "/.config/dunst/dunstrc.d/99-hyprvibe-settings.conf"
   property bool _hyprQueriedOnce: false
-  readonly property bool hyprRefreshing: hyprctlBatchProc.running
+  property bool _refreshQueued: false
+  readonly property bool hyprRefreshing: hyprctlBatchProc ? (hyprctlBatchProc.running || _refreshQueued) : false
   property bool _dunstReloadQueued: false
-  readonly property bool dunstReloading: dunstReloadProc.running
+  readonly property bool dunstReloading: dunstReloadProc ? (dunstReloadProc.running || _dunstReloadQueued) : false
   property int gapsOut: 5
   property int borderSize: 2
   readonly property int windowInnerInset: gapsOut + borderSize
 
   onCornerRadiusChanged: if (_hyprQueriedOnce) syncDunstCornerRadius(false)
+  onBodyFontFamilyChanged: if (_hyprQueriedOnce) syncDunstCornerRadius(false)
+  onFontBaseSizeChanged: if (_hyprQueriedOnce) syncDunstCornerRadius(false)
+  onResolvedFontFamilyChanged: if (_hyprQueriedOnce) syncDunstCornerRadius(false)
 
   property var styleOverrides: ({})
 
@@ -173,10 +177,11 @@ QtObject {
   readonly property color selectedAccentFill: Util.alpha(ThemeStore.accent, selectedFillAlpha)
   readonly property color selectionFill: selectionFillFor(ThemeStore.foreground, ThemeStore.accent, ThemeStore.urgent)
 
+  property real uiScale: 1.0
   property real spacingScale: 1.0
   property bool spacingScaleWithFont: true
   property var spacingOverrides: ({})
-  readonly property real effectiveSpacingScale: spacingScale * (spacingScaleWithFont ? fontScale : 1)
+  readonly property real effectiveSpacingScale: spacingScale * (spacingScaleWithFont ? fontScale : uiScale)
 
   function spaceReal(px) {
     var n = Number(px)
@@ -228,8 +233,21 @@ QtObject {
   }
 
   property string fontFamilyOverride: ""
-  readonly property string fontFamily: fontFamilyOverride.length > 0 ? fontFamilyOverride : resolvedFontFamily
+  property string headingFontOverride: ""
+  property string bodyFontOverride: ""
+  property string monoFontOverride: ""
+  property string clockFontOverride: ""
+  readonly property string fontFamily: bodyFontOverride.length > 0
+    ? bodyFontOverride
+    : (fontFamilyOverride.length > 0 ? fontFamilyOverride : resolvedFontFamily)
+  readonly property string headingFontFamily: headingFontOverride.length > 0 ? headingFontOverride : fontFamily
+  readonly property string bodyFontFamily: fontFamily
+  readonly property string monoFontFamily: monoFontOverride.length > 0
+    ? monoFontOverride
+    : (fontFamilyOverride.length > 0 ? fontFamilyOverride : resolvedFontFamily)
+  readonly property string clockFontFamily: clockFontOverride.length > 0 ? clockFontOverride : headingFontFamily
   property string resolvedFontFamily: "JetBrainsMono Nerd Font"
+  property string iconFontFamily: "JetBrainsMono Nerd Font"
 
   property var effectOverrides: ({})
 
@@ -253,7 +271,7 @@ QtObject {
     readonly property bool enabled: root.effectBool("enabled", false)
     readonly property bool animations: root.effectBool("animations", true)
     readonly property int glitchIntervalMs: Math.max(500, root.effectInt("glitch-interval-ms", 5000))
-    readonly property int glitchBurstMs: Math.max(120, root.effectInt("glitch-burst-ms", 420))
+    readonly property int glitchBurstMs: Math.max(120, root.effectInt("glitch-burst-ms", 480))
     readonly property real crtScanlineAlpha: Math.max(0.0, Math.min(0.45, root.effectReal("crt-scanline-alpha", 0.24)))
     readonly property string cpuIndicatorStyle: root.effectString("bar-cpu-style", "text")
     readonly property string ramIndicatorStyle: root.effectString("bar-ram-style", "text")
@@ -285,8 +303,11 @@ QtObject {
   }
 
   function componentCrtMode(componentId) {
-    if (!effects.enabled || !componentId) return "off"
-    return effectString(componentId + "-crt", "off")
+    if (!effects.enabled || !effects.animations || !componentId) return "off"
+    var raw = effectString(componentId + "-crt", "")
+    if (raw === "off" || raw === "none" || raw === "false") return "off"
+    if (raw === "burst" || raw === "fulltime") return raw
+    return componentGlitchMode(componentId) === "combo" ? "burst" : "off"
   }
 
   function componentHasEffect(componentId, fx) {
@@ -298,23 +319,40 @@ QtObject {
   property var fontOverrides: ({})
   property var barOverrides: ({})
   property bool barScaleWithFont: true
-  readonly property real fontScale: Math.max(1 / 12, fontBaseSize / 12)
+  readonly property real fontScale: Math.max(0.25, (fontBaseSize / 12) * uiScale)
+
+  function uiPx(px) {
+    var n = Number(px)
+    if (!isFinite(n) || n <= 0) return 0
+    return Math.max(1, Math.round(n * uiScale))
+  }
+
+  function resolveUiScaledInt(rawOverride, scaledFallback, minVal) {
+    var lo = minVal !== undefined ? minVal : 1
+    var fb = Math.max(lo, Math.round(scaledFallback))
+    if (rawOverride === undefined || rawOverride === null) return fb
+    var s = String(rawOverride).trim()
+    if (s.length === 0) return fb
+    var n = parseInt(s, 10)
+    if (!isFinite(n)) return fb
+    return Math.max(lo, Math.round(n * uiScale))
+  }
 
   function fontPx(mult) {
-    return Math.max(1, Math.round(fontBaseSize * mult))
+    return Math.max(1, Math.round(fontBaseSize * uiScale * mult))
   }
 
   function fontToken(key, fallback) {
     var v = fontOverrides[key]
     var n = Number(v)
-    return (isFinite(n) && n > 0) ? Math.round(n) : fallback
+    return (isFinite(n) && n > 0) ? Math.max(1, Math.round(n * uiScale)) : fallback
   }
 
   function barToken(key, fallback) {
     var v = barOverrides[key]
     var n = Number(v)
     var base = (isFinite(n) && n > 0) ? n : fallback
-    if (barScaleWithFont) base *= fontScale
+    base *= (barScaleWithFont ? fontScale : uiScale)
     return Math.max(1, Math.round(base))
   }
 
@@ -333,6 +371,11 @@ QtObject {
 
   readonly property QtObject font: QtObject {
     readonly property string family: root.fontFamily
+    readonly property string headingFamily: root.headingFontFamily
+    readonly property string bodyFamily: root.bodyFontFamily
+    readonly property string monoFamily: root.monoFontFamily
+    readonly property string clockFamily: root.clockFontFamily
+    readonly property string iconFamily: root.iconFontFamily
     readonly property string resolvedFamily: root.resolvedFontFamily
     readonly property string menuFamily: root.menuFontFamily
     readonly property int baseSize: root.fontBaseSize
@@ -361,6 +404,11 @@ QtObject {
   }
 
   function refresh() {
+    if (hyprctlBatchProc.running) {
+      _refreshQueued = true
+      return
+    }
+    _refreshQueued = false
     hyprctlBatchProc.running = true
   }
 
@@ -372,7 +420,12 @@ QtObject {
     if (!forceWrite && !_hyprQueriedOnce) return
     var r = Math.max(0, Math.round(Number(root.cornerRadius) || 0))
     var pb = r > 0 ? Math.min(r, 4) : 0
-    var nextCfg = "[global]\n    corner_radius = " + r + "\n    progress_bar_corner_radius = " + pb + "\n"
+    var basePx = Math.max(10, Math.round(Number(root.fontBaseSize) || 14))
+    var ptSize = Math.max(8, Math.min(18, Math.floor((basePx * 3 + 2) / 4)))
+    var fontName = String(root.bodyFontFamily || root.resolvedFontFamily || "JetBrainsMono Nerd Font").trim()
+    var nextCfg = "[global]\n    corner_radius = " + r
+      + "\n    progress_bar_corner_radius = " + pb
+      + "\n    font = " + fontName + " " + ptSize + "\n"
     var prevCfg = SystemCore.readFileText(root.dunstOverridePath)
     if (prevCfg === nextCfg) return
     var dir = root.dunstOverridePath.replace(/\/[^\/]+$/, "")
@@ -404,6 +457,11 @@ QtObject {
   }
 
   function applyHyprBatchJson(raw) {
+    if (root._refreshQueued) {
+      root._refreshQueued = false
+      Qt.callLater(function() { hyprctlBatchProc.running = true })
+      return
+    }
     var txt = String(raw || "")
     var chunks = txt.match(/\{[^{}]*\}/g) || []
     for (var i = 0; i < chunks.length; i++) {
@@ -424,7 +482,12 @@ QtObject {
     var effectsOut = {}
     var nextBase = 14
     var nextFontFamily = ""
+    var nextHeadingFamily = ""
+    var nextBodyFamily = ""
+    var nextMonoFamily = ""
+    var nextClockFamily = ""
     var nextCornerRadius = -1
+    var nextUiScale = 1.0
     var nextSpacingScale = 1.0
     var nextSpacingScaleWithFont = true
     var nextBarScaleWithFont = true
@@ -435,9 +498,22 @@ QtObject {
       var section = fullKey.substr(0, dot)
       var key = fullKey.substr(dot + 1)
       var raw = v[fullKey]
-      if (section === "font") {
+      if (section === "ui") {
+        if (key === "scale") {
+          var uval = parseFloat(raw)
+          if (isFinite(uval)) nextUiScale = Math.max(0.5, Math.min(2.5, uval))
+        }
+      } else if (section === "font") {
         if (key === "family") {
           nextFontFamily = String(raw || "").replace(/^\s+|\s+$/g, "")
+        } else if (key === "heading-family") {
+          nextHeadingFamily = String(raw || "").replace(/^\s+|\s+$/g, "")
+        } else if (key === "body-family") {
+          nextBodyFamily = String(raw || "").replace(/^\s+|\s+$/g, "")
+        } else if (key === "mono-family") {
+          nextMonoFamily = String(raw || "").replace(/^\s+|\s+$/g, "")
+        } else if (key === "clock-family") {
+          nextClockFamily = String(raw || "").replace(/^\s+|\s+$/g, "")
         } else {
           var ival = parseInt(raw, 10)
           if (!isFinite(ival)) continue
@@ -472,11 +548,17 @@ QtObject {
       }
     }
     if (!isFinite(nextBase) || nextBase < 1) nextBase = 1
+    if (!isFinite(nextUiScale) || nextUiScale <= 0) nextUiScale = 1.0
     if (!isFinite(nextSpacingScale) || nextSpacingScale < 0) nextSpacingScale = 1.0
+    uiScale = nextUiScale
     spacingScale = nextSpacingScale
     spacingScaleWithFont = nextSpacingScaleWithFont
     fontBaseSize = nextBase
     fontFamilyOverride = nextFontFamily
+    headingFontOverride = nextHeadingFamily
+    bodyFontOverride = nextBodyFamily
+    monoFontOverride = nextMonoFamily
+    clockFontOverride = nextClockFamily
     cornerRadiusOverride = nextCornerRadius
     fontOverrides = fontOut
     barOverrides = barOut
@@ -509,6 +591,8 @@ QtObject {
   function resolveFontFamily() {
     var name = String(SystemCore.monospaceFontFamily() || "").trim()
     if (name.length > 0) root.resolvedFontFamily = name
+    var iconName = String(SystemCore.iconFontFamily() || "").trim()
+    if (iconName.length > 0) root.iconFontFamily = iconName
   }
 
   property FileView fontconfigFile: FileView {

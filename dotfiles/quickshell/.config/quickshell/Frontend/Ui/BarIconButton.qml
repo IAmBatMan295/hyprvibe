@@ -5,6 +5,7 @@ import qs.Backend.Config
 WidgetButton {
   id: root
 
+  fontFamily: Style.font.iconFamily
   property Component iconComponent: null
   property real slotSize: Style.bar.iconSlot
   property real opticalSize: Style.bar.iconCanvas

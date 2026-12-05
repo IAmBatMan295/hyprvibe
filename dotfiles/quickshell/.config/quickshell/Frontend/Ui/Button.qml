@@ -38,6 +38,7 @@ BorderSurface {
 
   // Sizing.
   property string fontFamily: Style.font.family
+  property string iconFontFamily: Style.font.iconFamily
   property real fontSize: Style.font.body
   property real iconSize: Style.font.icon
   property real iconRotation: 0
@@ -45,6 +46,7 @@ BorderSurface {
   property real horizontalPadding: Style.spacing.controlPaddingX
   property real verticalPadding: Style.spacing.controlPaddingY
   property bool leftAlign: false
+  property int elideMode: Text.ElideNone
 
   leftPadding: horizontalPadding
   rightPadding: horizontalPadding
@@ -70,7 +72,10 @@ BorderSurface {
   // Reserve the largest border any visual state can paint. Otherwise a
   // borderless idle button grows by a pixel per side on hover/focus and
   // relayouts neighboring controls.
-  implicitWidth: row.implicitWidth + horizontalPadding * 2 + _reservedBorderLeft + _reservedBorderRight
+  readonly property real _naturalRowWidth: (iconLbl.visible ? iconLbl.implicitWidth : 0)
+    + (iconLbl.visible && labelLbl.visible ? row.spacing : 0)
+    + (labelLbl.visible ? labelLbl.implicitWidth : 0)
+  implicitWidth: (root.elideMode !== Text.ElideNone ? _naturalRowWidth : row.implicitWidth) + horizontalPadding * 2 + _reservedBorderLeft + _reservedBorderRight
   implicitHeight: row.implicitHeight + verticalPadding * 2 + _reservedBorderTop + _reservedBorderBottom
   radius: Style.cornerRadius
 
@@ -158,6 +163,7 @@ BorderSurface {
     spacing: Style.spacing.controlGap
 
     Text {
+      id: iconLbl
       textFormat: Text.PlainText
       visible: root.iconText !== ""
       text: GlitchBus.panelGlyph(root.iconText)
@@ -165,7 +171,7 @@ BorderSurface {
         ? root.accent
         : ((root.selected || root.active) ? root.foreground : Qt.darker(root.foreground, 1.3))
       Behavior on color { ColorAnimation { duration: 80 } }
-      font.family: root.fontFamily
+      font.family: root.iconFontFamily
       font.pixelSize: root.iconSize
       rotation: root.iconSpinning ? 0 : root.iconRotation
       transformOrigin: Item.Center
@@ -181,9 +187,14 @@ BorderSurface {
     }
 
     Text {
+      id: labelLbl
       textFormat: Text.PlainText
       visible: root.text !== ""
       text: GlitchBus.panelText(root.text)
+      elide: root.elideMode
+      width: (root.elideMode !== Text.ElideNone && root.width > 0)
+        ? Math.min(implicitWidth, Math.max(0, root.width - root.horizontalPadding * 2 - root._reservedBorderLeft - root._reservedBorderRight - (iconLbl.visible ? iconLbl.implicitWidth + row.spacing : 0)))
+        : implicitWidth
       color: (root.hot || root._showFocusRing)
         ? root.accent
         : ((root.selected || root.active) ? root.foreground : Qt.darker(root.foreground, 1.3))

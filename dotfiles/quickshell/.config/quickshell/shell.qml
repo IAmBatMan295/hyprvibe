@@ -1,4 +1,3 @@
-//@ pragma Env MALLOC_ARENA_MAX = 2
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -31,8 +30,23 @@ ShellRoot {
     id: launcher
   }
 
+  Connections {
+    target: SettingsService
+    function onFontLauncherRequested(title, currentFamily, callback) {
+      launcher.openFontPicker(title, SettingsService.fontFamilies, currentFamily, callback)
+    }
+  }
+
   PolkitOverlay {
     id: polkitOverlay
+  }
+
+  onSettingsOpenChanged: {
+    if (!settingsOpen) {
+      if (SettingsService.fontPickerOpen) launcher.closeAndFree()
+      SettingsService.releaseTransientMemory()
+      Qt.callLater(gc)
+    }
   }
 
   Loader {

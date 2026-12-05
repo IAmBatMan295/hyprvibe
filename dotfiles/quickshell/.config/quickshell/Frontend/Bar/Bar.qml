@@ -47,6 +47,9 @@ Item {
   property string position: "top"
 
   property string fontFamily: BarStyle.fontFamily
+  property string monoFontFamily: BarStyle.monoFontFamily
+  property string clockFontFamily: BarStyle.clockFontFamily
+  property string iconFontFamily: BarStyle.iconFontFamily
   property color themeForeground: BarStyle.foreground
   property color transparentForeground: BarStyle.foreground
   property color foreground: themeForeground
@@ -275,10 +278,13 @@ Item {
     }
   }
 
+  readonly property bool _resolvedBarTransparent: BarStyle.transparent
+  on_ResolvedBarTransparentChanged: setRequestedTransparency(_resolvedBarTransparent)
+
   function applyBarConfig() {
     var config = Util.isPlainObject(barConfig) ? barConfig : fallbackBarConfig
     position = normalizePosition(config.position)
-    setRequestedTransparency(config.transparent === true)
+    setRequestedTransparency(BarStyle.transparent)
     centerAnchor = Util.canonicalWidgetId(config.centerAnchor || "")
     root.autohide = (config.autohide === true)
     if (root.autohide) {
@@ -551,6 +557,9 @@ Item {
     readonly property bool effectivelyHidden: root.barHidden || !root.barRevealed
     readonly property var _hyprMonitor: barWindow.screen ? Hyprland.monitorFor(barWindow.screen) : null
     readonly property bool screenHasFullscreen: {
+      if (_hyprMonitor && _hyprMonitor.focused && Hyprland.focusedWorkspace) {
+        return !!(Hyprland.focusedWorkspace.hasFullscreen || Hyprland.focusedWorkspace.hasfullscreen)
+      }
       var ws = _hyprMonitor ? _hyprMonitor.activeWorkspace : null
       if (ws) return !!(ws.hasFullscreen || ws.hasfullscreen)
       return root.hasFullscreen

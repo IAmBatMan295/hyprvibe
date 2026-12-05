@@ -36,7 +36,7 @@ Rectangle {
       iconText: GlitchBus.panelGlyph(root.iconText)
       iconColor: Qt.rgba(PanelStyle.darkBackground.r, PanelStyle.darkBackground.g, PanelStyle.darkBackground.b, 1.0)
       iconOpacity: root.iconDimmed ? 0.55 : 1.0
-      fontFamily: PanelStyle.fontFamily
+      fontFamily: PanelStyle.iconFontFamily
       fontSize: PanelStyle.titleSize
     }
 
@@ -53,7 +53,7 @@ Rectangle {
         textFormat: Text.PlainText
         text: GlitchBus.panelText(root.titleText)
         color: PanelStyle.lightForeground
-        font.family: PanelStyle.fontFamily
+        font.family: PanelStyle.headingFontFamily
         font.pixelSize: PanelStyle.subtitleSize
         font.bold: true
         elide: Text.ElideRight

@@ -23,10 +23,10 @@ Item {
   property real band2SegSpan: 0.30
   property int stepIntervalMs: 58
   property int _step: 0
-  property int _maxSteps: 7
+  property int _maxSteps: 8
 
   function fire(durationMs) {
-    var ms = (durationMs && durationMs > 0) ? durationMs : 420
+    var ms = (durationMs && durationMs > 0) ? durationMs : 480
     _maxSteps = Math.max(3, Math.round(ms / stepIntervalMs))
     _step = 0
     active = true

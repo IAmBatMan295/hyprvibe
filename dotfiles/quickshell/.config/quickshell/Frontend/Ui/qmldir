@@ -28,6 +28,7 @@ PanelSlider 1.0 PanelSlider.qml
 PanelToolTip 1.0 PanelToolTip.qml
 ScreenMoveRemap 1.0 ScreenMoveRemap.qml
 SiliconDieMatrix 1.0 SiliconDieMatrix.qml
+SmoothWheelScroller 1.0 SmoothWheelScroller.qml
 SpatialGlitchEffect 1.0 SpatialGlitchEffect.qml
 TextField 1.0 TextField.qml
 ToggleSwitch 1.0 ToggleSwitch.qml

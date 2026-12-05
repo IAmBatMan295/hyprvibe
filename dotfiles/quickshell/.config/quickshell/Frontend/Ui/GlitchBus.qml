@@ -97,8 +97,11 @@ QtObject {
     function onRawEvent(event) {
       if (!event) return
       if (event.name === "fullscreen" || event.name === "fullscreenv2"
-          || event.name === "workspace" || event.name === "focusedmon") {
+          || event.name === "workspace" || event.name === "workspacev2"
+          || event.name === "focusedmon" || event.name === "activewindow"
+          || event.name === "closewindow") {
         Hyprland.refreshWorkspaces()
+        Hyprland.refreshMonitors()
       }
     }
   }

@@ -12,11 +12,16 @@
 #include <QSaveFile>
 #include <QSet>
 #include <algorithm>
+#include <arpa/inet.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 namespace {
@@ -87,49 +92,118 @@ QString formatTomlScalar(const QVariant& value) {
   return QLatin1Char('"') + escaped + QLatin1Char('"');
 }
 
-QVariantMap normalizeHyprMap(const QVariantMap& s, const QVariantMap& def) {
-  auto clampInt = [&](const char* key, int lo, int hi) -> int {
-    bool ok = false;
-    const QVariant val = s.contains(QLatin1String(key)) ? s.value(QLatin1String(key)) : def.value(QLatin1String(key));
-    const int n = static_cast<int>(std::llround(val.toDouble(&ok)));
-    const int fb = def.value(QLatin1String(key)).toInt();
-    return ok ? std::clamp(n, lo, hi) : fb;
-  };
-  auto clampReal = [&](const char* key, double lo, double hi) -> double {
-    bool ok = false;
-    const QVariant val = s.contains(QLatin1String(key)) ? s.value(QLatin1String(key)) : def.value(QLatin1String(key));
-    double n = val.toDouble(&ok);
-    const double fb = def.value(QLatin1String(key)).toDouble();
-    if (!ok || !std::isfinite(n)) return fb;
-    n = std::clamp(n, lo, hi);
-    return std::round(n * 100.0) / 100.0;
-  };
-  auto boolVal = [&](const char* key) -> bool {
-    if (!s.contains(QLatin1String(key))) return def.value(QLatin1String(key)).toBool();
-    const QVariant val = s.value(QLatin1String(key));
-    if (val.typeId() == QMetaType::QString) {
-      const QString low = val.toString().trimmed().toLower();
-      return low == QStringLiteral("true") || low == QStringLiteral("1") || low == QStringLiteral("yes");
-    }
-    return val.toBool();
-  };
+int clampHyprInt(const QVariantMap& s, const QVariantMap& def, const char* key, int lo, int hi) {
+  bool ok = false;
+  const QVariant val = s.contains(QLatin1String(key)) ? s.value(QLatin1String(key)) : def.value(QLatin1String(key));
+  const int n = static_cast<int>(std::llround(val.toDouble(&ok)));
+  const int fb = def.value(QLatin1String(key)).toInt();
+  return ok ? std::clamp(n, lo, hi) : fb;
+}
 
+double clampHyprReal(const QVariantMap& s, const QVariantMap& def, const char* key, double lo, double hi) {
+  bool ok = false;
+  const QVariant val = s.contains(QLatin1String(key)) ? s.value(QLatin1String(key)) : def.value(QLatin1String(key));
+  double n = val.toDouble(&ok);
+  const double fb = def.value(QLatin1String(key)).toDouble();
+  if (!ok || !std::isfinite(n)) return fb;
+  n = std::clamp(n, lo, hi);
+  return std::round(n * 100.0) / 100.0;
+}
+
+bool hyprBoolVal(const QVariantMap& s, const QVariantMap& def, const char* key) {
+  if (!s.contains(QLatin1String(key))) return def.value(QLatin1String(key)).toBool();
+  const QVariant val = s.value(QLatin1String(key));
+  if (val.typeId() == QMetaType::QString) {
+    const QString low = val.toString().trimmed().toLower();
+    return low == QStringLiteral("true") || low == QStringLiteral("1") || low == QStringLiteral("yes");
+  }
+  return val.toBool();
+}
+
+QVariantMap normalizeHyprThemeMap(const QVariantMap& s, const QVariantMap& def) {
   QVariantMap out;
-  out.insert(QStringLiteral("gaps_in"), clampInt("gaps_in", 0, 48));
-  out.insert(QStringLiteral("gaps_out"), clampInt("gaps_out", 0, 64));
-  out.insert(QStringLiteral("border_size"), clampInt("border_size", 0, 12));
-  out.insert(QStringLiteral("rounding"), clampInt("rounding", 0, 32));
-  out.insert(QStringLiteral("active_opacity"), clampReal("active_opacity", 0.2, 1.0));
-  out.insert(QStringLiteral("inactive_opacity"), clampReal("inactive_opacity", 0.2, 1.0));
-  out.insert(QStringLiteral("blur_enabled"), boolVal("blur_enabled"));
-  out.insert(QStringLiteral("blur_size"), clampInt("blur_size", 1, 20));
-  out.insert(QStringLiteral("blur_passes"), clampInt("blur_passes", 1, 6));
-  out.insert(QStringLiteral("shadow_enabled"), boolVal("shadow_enabled"));
-  out.insert(QStringLiteral("animations_enabled"), boolVal("animations_enabled"));
-  out.insert(QStringLiteral("follow_mouse"), clampInt("follow_mouse", 0, 3));
-  out.insert(QStringLiteral("natural_scroll"), boolVal("natural_scroll"));
-  out.insert(QStringLiteral("vrr"), clampInt("vrr", 0, 2));
+  out.insert(QStringLiteral("gaps_in"), clampHyprInt(s, def, "gaps_in", 0, 48));
+  out.insert(QStringLiteral("gaps_out"), clampHyprInt(s, def, "gaps_out", 0, 64));
+  out.insert(QStringLiteral("border_size"), clampHyprInt(s, def, "border_size", 0, 12));
+  out.insert(QStringLiteral("rounding"), clampHyprInt(s, def, "rounding", 0, 32));
+  out.insert(QStringLiteral("active_opacity"), clampHyprReal(s, def, "active_opacity", 0.2, 1.0));
+  out.insert(QStringLiteral("inactive_opacity"), clampHyprReal(s, def, "inactive_opacity", 0.2, 1.0));
+  out.insert(QStringLiteral("blur_enabled"), hyprBoolVal(s, def, "blur_enabled"));
+  out.insert(QStringLiteral("blur_size"), clampHyprInt(s, def, "blur_size", 1, 20));
+  out.insert(QStringLiteral("blur_passes"), clampHyprInt(s, def, "blur_passes", 1, 6));
+  out.insert(QStringLiteral("shadow_enabled"), hyprBoolVal(s, def, "shadow_enabled"));
   return out;
+}
+
+QVariantMap normalizeHyprGlobalMap(const QVariantMap& s, const QVariantMap& def) {
+  QVariantMap out;
+  out.insert(QStringLiteral("animations_enabled"), hyprBoolVal(s, def, "animations_enabled"));
+  out.insert(QStringLiteral("follow_mouse"), clampHyprInt(s, def, "follow_mouse", 0, 3));
+  out.insert(QStringLiteral("natural_scroll"), hyprBoolVal(s, def, "natural_scroll"));
+  out.insert(QStringLiteral("vrr"), clampHyprInt(s, def, "vrr", 0, 2));
+  double monitorScale = def.value(QStringLiteral("monitor_scale")).toDouble();
+  if (s.contains(QStringLiteral("monitor_scale"))) {
+    bool ok = false;
+    const double n = s.value(QStringLiteral("monitor_scale")).toDouble(&ok);
+    if (ok && std::isfinite(n)) {
+      monitorScale = (n <= 0.05) ? 0.0 : (std::round(std::clamp(n, 0.5, 3.0) * 100.0) / 100.0);
+    }
+  }
+  out.insert(QStringLiteral("monitor_scale"), monitorScale);
+  return out;
+}
+
+QVariantMap normalizeHyprMap(const QVariantMap& s, const QVariantMap& def) {
+  QVariantMap out = normalizeHyprThemeMap(s, def);
+  const QVariantMap glob = normalizeHyprGlobalMap(s, def);
+  for (auto it = glob.constBegin(); it != glob.constEnd(); ++it) {
+    out.insert(it.key(), it.value());
+  }
+  return out;
+}
+
+bool isGlobalShellKey(const QString& key) {
+  return key == QStringLiteral("ui.scale")
+      || key == QStringLiteral("launcher.anchor")
+      || key == QStringLiteral("launcher.x-offset")
+      || key == QStringLiteral("launcher.y-offset")
+      || key == QStringLiteral("launcher.matching")
+      || key == QStringLiteral("launcher.animation");
+}
+
+bool isRemovedFontOverrideKey(const QString& key) {
+  return key == QStringLiteral("bar.font-family")
+      || key == QStringLiteral("font.bar-family")
+      || key == QStringLiteral("panels.font-family")
+      || key == QStringLiteral("popups.font-family")
+      || key == QStringLiteral("font.panels-family")
+      || key == QStringLiteral("launcher.font-family")
+      || key == QStringLiteral("font.launcher-family");
+}
+
+void appendMonitorScaleLuaLines(QStringList& lines, double mScale) {
+  if (mScale <= 0.0) return;
+  const QString scaleLit = QString::number(mScale, 'f', 2);
+  lines.append({
+    QStringLiteral("do"),
+    QStringLiteral("\tlocal orig_monitor = hl.monitor"),
+    QStringLiteral("\tlocal mon_path = (os.getenv(\"HOME\") or \"\") .. \"/.config/hypr/config/monitors.lua\""),
+    QStringLiteral("\tlocal f = io.open(mon_path, \"r\")"),
+    QStringLiteral("\tif f then"),
+    QStringLiteral("\t\tf:close()"),
+    QStringLiteral("\t\thl.monitor = function(opts)"),
+    QStringLiteral("\t\t\tif type(opts) == \"table\" then"),
+    QStringLiteral("\t\t\t\topts.scale = ") + scaleLit,
+    QStringLiteral("\t\t\tend"),
+    QStringLiteral("\t\t\treturn orig_monitor(opts)"),
+    QStringLiteral("\t\tend"),
+    QStringLiteral("\t\tpcall(dofile, mon_path)"),
+    QStringLiteral("\t\thl.monitor = orig_monitor"),
+    QStringLiteral("\telse"),
+    QStringLiteral("\t\torig_monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = ") + scaleLit + QStringLiteral(" })"),
+    QStringLiteral("\tend"),
+    QStringLiteral("end"),
+  });
 }
 
 }  // namespace
@@ -616,16 +690,184 @@ bool SystemCore::isMpdListening(const QString& procNetTcpPath, const QString& ru
   return false;
 }
 
+QVariantMap SystemCore::queryMpdStatus(const QString& runtimeDir) const {
+  QVariantMap out = {
+    {QStringLiteral("state"), QStringLiteral("Stop")},
+    {QStringLiteral("file"), QString()},
+    {QStringLiteral("title"), QString()},
+    {QStringLiteral("artist"), QString()},
+  };
+
+  auto openUnix = [](const QByteArray& path) -> int {
+    if (path.isEmpty() || static_cast<size_t>(path.size()) >= sizeof(sockaddr_un::sun_path)) return -1;
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return -1;
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, path.constData(), static_cast<size_t>(path.size()) + 1);
+    if (::connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0) return fd;
+    ::close(fd);
+    return -1;
+  };
+
+  const QString rt = runtimeDir.isEmpty() ? QString::fromUtf8(qgetenv("XDG_RUNTIME_DIR")) : runtimeDir;
+  int fd = rt.isEmpty() ? -1 : openUnix(QFile::encodeName(rt + QStringLiteral("/mpd/socket")));
+
+  if (fd < 0 && runtimeDir.isEmpty() && isMpdListening(QString(), QString())) {
+    const int tfd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (tfd >= 0) {
+      sockaddr_in sin{};
+      sin.sin_family = AF_INET;
+      sin.sin_port = htons(6600);
+      sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      if (::connect(tfd, reinterpret_cast<const sockaddr*>(&sin), sizeof(sin)) == 0) {
+        fd = tfd;
+      } else {
+        ::close(tfd);
+      }
+    }
+  }
+  if (fd < 0) return out;
+
+  const timeval tv{0, 150000};
+  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+  ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+  static constexpr char kCmd[] = "status\ncurrentsong\nclose\n";
+  size_t sent = 0;
+  const size_t total = sizeof(kCmd) - 1;
+  while (sent < total) {
+    const ssize_t w = ::write(fd, kCmd + sent, total - sent);
+    if (w <= 0) {
+      ::close(fd);
+      return out;
+    }
+    sent += static_cast<size_t>(w);
+  }
+
+  QByteArray resp;
+  resp.reserve(1024);
+  char buf[1024];
+  ssize_t n = 0;
+  while ((n = ::read(fd, buf, sizeof(buf))) > 0) {
+    resp.append(buf, static_cast<qsizetype>(n));
+    if (resp.size() >= 16384) break;
+  }
+  ::close(fd);
+
+  qsizetype pos = 0;
+  while (pos < resp.size()) {
+    const qsizetype nl = resp.indexOf('\n', pos);
+    const qsizetype end = nl >= 0 ? nl : resp.size();
+    const QByteArrayView line(resp.constData() + pos, end - pos);
+    pos = end + 1;
+    if (line.startsWith("state: ")) {
+      const QString st = QString::fromUtf8(line.sliced(7)).trimmed().toLower();
+      if (st == QLatin1String("play")) out[QStringLiteral("state")] = QStringLiteral("Play");
+      else if (st == QLatin1String("pause")) out[QStringLiteral("state")] = QStringLiteral("Pause");
+      else out[QStringLiteral("state")] = QStringLiteral("Stop");
+    } else if (line.startsWith("file: ")) {
+      out[QStringLiteral("file")] = QString::fromUtf8(line.sliced(6)).trimmed();
+    } else if (line.startsWith("Title: ")) {
+      out[QStringLiteral("title")] = QString::fromUtf8(line.sliced(7)).trimmed();
+    } else if (line.startsWith("Artist: ")) {
+      out[QStringLiteral("artist")] = QString::fromUtf8(line.sliced(8)).trimmed();
+    }
+  }
+  return out;
+}
+
+static QString normalizeFontFamilyCandidate(QString s) {
+  s = s.trimmed();
+  const int br = s.lastIndexOf(QLatin1String(" ["));
+  if (br > 0 && s.endsWith(QLatin1Char(']'))) {
+    s = s.left(br).trimmed();
+  }
+  static const QLatin1String kStripSuffixes[] = {
+    QLatin1String(" ExtraLight"), QLatin1String(" SemiBold"), QLatin1String(" ExtraBold"),
+    QLatin1String(" DemiBold"), QLatin1String(" SemiCondensed"), QLatin1String(" Condensed"),
+    QLatin1String(" SemiWide"), QLatin1String(" Regular"), QLatin1String(" Light"),
+    QLatin1String(" Medium"), QLatin1String(" Thin"), QLatin1String(" Book"),
+    QLatin1String(" Text"), QLatin1String(" Bold"), QLatin1String(" Black"),
+    QLatin1String(" Heavy"), QLatin1String(" Wide"), QLatin1String(" Blk"),
+    QLatin1String(" ExtBd"), QLatin1String(" ExtLt"), QLatin1String(" Med"),
+    QLatin1String(" SemBd"), QLatin1String(" Cond"),
+  };
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (const auto& suf : kStripSuffixes) {
+      if (s.endsWith(suf, Qt::CaseInsensitive)) {
+        s.chop(suf.size());
+        s = s.trimmed();
+        changed = true;
+        break;
+      }
+    }
+  }
+  return s;
+}
+
+static bool isExcludedFontFamily(const QString& s) {
+  if (s.isEmpty()) return true;
+  const QString low = s.toLower();
+  if (low.startsWith(QLatin1String("noto"))) {
+    static const QSet<QString> kAllowedNoto = {
+      QStringLiteral("noto sans"),
+      QStringLiteral("noto serif"),
+      QStringLiteral("noto sans mono"),
+      QStringLiteral("notosans nerd font"),
+      QStringLiteral("notoserif nerd font"),
+      QStringLiteral("noto color emoji"),
+    };
+    if (!kAllowedNoto.contains(low)) return true;
+  }
+  if (low.endsWith(QLatin1String(" nerd font mono"))
+      || low.endsWith(QLatin1String(" nerd font propo"))
+      || low.endsWith(QLatin1String(" nf"))
+      || low.endsWith(QLatin1String(" nfm"))
+      || low.endsWith(QLatin1String(" nfp"))
+      || low.contains(QLatin1String("nl nerd font"))
+      || low.contains(QLatin1String("nl nf"))) {
+    return true;
+  }
+  return false;
+}
+
+QStringList SystemCore::curateFontFamilies(const QStringList& raw) {
+  QStringList out;
+  QSet<QString> seen;
+  for (const QString& item : raw) {
+    const QString fam = normalizeFontFamilyCandidate(item);
+    if (isExcludedFontFamily(fam)) continue;
+    const QString key = fam.toLower();
+    if (seen.contains(key)) continue;
+    seen.insert(key);
+    out.append(fam);
+  }
+  out.sort(Qt::CaseInsensitive);
+  return out;
+}
+
 QStringList SystemCore::listFontFamilies() const {
-  QStringList list = QFontDatabase::families();
-  list.removeDuplicates();
-  list.sort(Qt::CaseInsensitive);
-  return list;
+  return curateFontFamilies(QFontDatabase::families());
 }
 
 QString SystemCore::monospaceFontFamily() const {
   const QString fam = QFontDatabase::systemFont(QFontDatabase::FixedFont).family().trimmed();
   return fam.isEmpty() ? QStringLiteral("JetBrainsMono Nerd Font") : fam;
+}
+
+QString SystemCore::iconFontFamily() const {
+  const QStringList installed = QFontDatabase::families();
+  for (const QString& cand : {QStringLiteral("Symbols Nerd Font"),
+                              QStringLiteral("Symbols Nerd Font Mono"),
+                              QStringLiteral("JetBrainsMono Nerd Font")}) {
+    for (const QString& f : installed) {
+      if (f.compare(cand, Qt::CaseInsensitive) == 0) return f;
+    }
+  }
+  return QStringLiteral("JetBrainsMono Nerd Font");
 }
 
 QStringList SystemCore::listThemes(const QString& repoThemesDir, const QString& userThemesDir) const {
@@ -672,6 +914,172 @@ bool SystemCore::writeFileAtomic(const QString& path, const QString& content) co
   if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
   out.write(content.toUtf8());
   return out.commit();
+}
+
+bool SystemCore::deleteFileIfExists(const QString& path) const {
+  if (path.isEmpty()) return false;
+  if (!QFileInfo::exists(path)) return true;
+  return QFile::remove(path);
+}
+
+QString SystemCore::resolveThemeDir(const QString& repoThemesDir,
+                                    const QString& userThemesDir,
+                                    const QString& themeName) const {
+  const QString name = themeName.trimmed();
+  if (name.isEmpty()) return {};
+  const QStringList roots = {userThemesDir, repoThemesDir};
+  for (const QString& dirPath : roots) {
+    if (dirPath.isEmpty()) continue;
+    const QString candidate = dirPath + QLatin1Char('/') + name;
+    if (QFileInfo::exists(candidate + QStringLiteral("/colors.toml"))) {
+      return candidate;
+    }
+  }
+  return {};
+}
+
+QVariantMap SystemCore::loadThemeBaseValues(const QString& repoThemesDir,
+                                            const QString& userThemesDir,
+                                            const QString& themeName) const {
+  QVariantMap out = {
+    {QStringLiteral("roles.heading"), QStringLiteral("JetBrainsMono Nerd Font")},
+    {QStringLiteral("roles.body"), QStringLiteral("JetBrainsMono Nerd Font")},
+    {QStringLiteral("roles.mono"), QStringLiteral("JetBrainsMono Nerd Font")},
+    {QStringLiteral("roles.clock"), QStringLiteral("JetBrainsMono Nerd Font")},
+    {QStringLiteral("apps.terminal"), QStringLiteral("JetBrainsMono Nerd Font")},
+    {QStringLiteral("apps.gtk"), QStringLiteral("JetBrainsMono Nerd Font")},
+  };
+  const QString themeDir = resolveThemeDir(repoThemesDir, userThemesDir, themeName);
+  if (themeDir.isEmpty()) return out;
+
+  const QString fontsRaw = readFileText(themeDir + QStringLiteral("/fonts.toml"));
+  if (!fontsRaw.isEmpty()) {
+    const QVariantMap fp = parseShellToml(fontsRaw);
+    for (auto it = fp.constBegin(); it != fp.constEnd(); ++it) {
+      if ((it.key().startsWith(QStringLiteral("roles.")) || it.key().startsWith(QStringLiteral("apps."))) &&
+          !it.value().toString().trimmed().isEmpty()) {
+        out.insert(it.key(), it.value().toString().trimmed());
+      }
+    }
+  }
+
+  const QString defaultsRaw = readFileText(themeDir + QStringLiteral("/defaults.toml"));
+  if (!defaultsRaw.isEmpty()) {
+    const QVariantMap dp = parseShellToml(defaultsRaw);
+    for (auto it = dp.constBegin(); it != dp.constEnd(); ++it) {
+      out.insert(it.key(), it.value());
+    }
+  }
+  return out;
+}
+
+bool SystemCore::migrateLegacySettings(const QString& hvConfigDir,
+                                       const QString& activeTheme) const {
+  if (hvConfigDir.isEmpty()) return false;
+  const QString legacyShellPath = hvConfigDir + QStringLiteral("/shell.toml");
+  const QString legacyHyprPath = hvConfigDir + QStringLiteral("/hypr-overrides.lua");
+  const QString globalShellPath = hvConfigDir + QStringLiteral("/global-shell.toml");
+  const QString globalHyprPath = hvConfigDir + QStringLiteral("/hypr-global.lua");
+  const QString themeName = activeTheme.trimmed().isEmpty() ? QStringLiteral("monochrome") : activeTheme.trimmed();
+  const QString themeOvDir = hvConfigDir + QStringLiteral("/theme-overrides/") + themeName;
+  const QString themeTomlPath = themeOvDir + QStringLiteral("/theme.toml");
+  const QString themeFontsPath = themeOvDir + QStringLiteral("/fonts.toml");
+
+  bool migrated = false;
+
+  QVariantMap globalShell = pathExists(globalShellPath) ? parseShellToml(readFileText(globalShellPath)) : QVariantMap{};
+  QVariantMap themeShell = pathExists(themeTomlPath) ? parseShellToml(readFileText(themeTomlPath)) : QVariantMap{};
+  QVariantMap themeFonts = pathExists(themeFontsPath) ? parseShellToml(readFileText(themeFontsPath)) : QVariantMap{};
+
+  if (pathExists(legacyShellPath)) {
+    const QVariantMap legacyMap = parseShellToml(readFileText(legacyShellPath));
+    bool touchedGlobal = false;
+    bool touchedTheme = false;
+    bool touchedFonts = false;
+    for (auto it = legacyMap.constBegin(); it != legacyMap.constEnd(); ++it) {
+      const QString& k = it.key();
+      if (isRemovedFontOverrideKey(k)) continue;
+      if (k == QStringLiteral("font.family")) {
+        const QString fam = it.value().toString().trimmed();
+        if (!fam.isEmpty()) {
+          if (!themeFonts.contains(QStringLiteral("roles.heading"))) {
+            themeFonts.insert(QStringLiteral("roles.heading"), fam);
+            touchedFonts = true;
+          }
+          if (!themeFonts.contains(QStringLiteral("roles.body"))) {
+            themeFonts.insert(QStringLiteral("roles.body"), fam);
+            touchedFonts = true;
+          }
+          if (!themeFonts.contains(QStringLiteral("roles.mono"))) {
+            themeFonts.insert(QStringLiteral("roles.mono"), fam);
+            touchedFonts = true;
+          }
+          if (!themeFonts.contains(QStringLiteral("roles.clock"))) {
+            themeFonts.insert(QStringLiteral("roles.clock"), fam);
+            touchedFonts = true;
+          }
+        }
+        continue;
+      }
+      if (isGlobalShellKey(k)) {
+        if (!globalShell.contains(k)) {
+          globalShell.insert(k, it.value());
+          touchedGlobal = true;
+        }
+      } else {
+        if (!themeShell.contains(k)) {
+          themeShell.insert(k, it.value());
+          touchedTheme = true;
+        }
+      }
+    }
+    bool ok = true;
+    if (touchedGlobal && !pathExists(globalShellPath)) {
+      ok = ok && writeFileAtomic(globalShellPath, renderShellToml(globalShell));
+    }
+    if (touchedFonts) {
+      ok = ok && writeFileAtomic(themeFontsPath, renderShellToml(themeFonts));
+    }
+    if (touchedTheme) {
+      ok = ok && writeFileAtomic(themeTomlPath, renderShellToml(themeShell));
+    }
+    if (ok) {
+      QFile::remove(legacyShellPath + QStringLiteral(".legacy-bak"));
+      QFile::rename(legacyShellPath, legacyShellPath + QStringLiteral(".legacy-bak"));
+      migrated = true;
+    }
+  }
+
+  if (pathExists(legacyHyprPath)) {
+    const QVariantMap legacyHypr = parseHyprOverrides(readFileText(legacyHyprPath));
+    const QVariantMap themeDefs = defaultHyprTheme();
+    const QVariantMap globVals = normalizeHyprGlobalMap(legacyHypr, defaultHyprGlobal());
+    bool ok = true;
+    if (!pathExists(globalHyprPath)) {
+      ok = ok && writeFileAtomic(globalHyprPath, renderHyprGlobal(globVals));
+    }
+    bool touchedTheme = false;
+    for (auto it = themeDefs.constBegin(); it != themeDefs.constEnd(); ++it) {
+      const QVariant legacyVal = legacyHypr.value(it.key());
+      if (legacyVal != it.value()) {
+        const QString tk = QStringLiteral("hyprland.") + it.key();
+        if (!themeShell.contains(tk)) {
+          themeShell.insert(tk, legacyVal);
+          touchedTheme = true;
+        }
+      }
+    }
+    if (touchedTheme) {
+      ok = ok && writeFileAtomic(themeTomlPath, renderShellToml(themeShell));
+    }
+    if (ok) {
+      QFile::remove(legacyHyprPath + QStringLiteral(".legacy-bak"));
+      QFile::rename(legacyHyprPath, legacyHyprPath + QStringLiteral(".legacy-bak"));
+      migrated = true;
+    }
+  }
+
+  return migrated;
 }
 
 QVariantMap SystemCore::parseShellToml(const QString& raw) const {
@@ -727,8 +1135,9 @@ QVariantMap SystemCore::parseShellToml(const QString& raw) const {
 
 QString SystemCore::renderShellToml(const QVariantMap& values) const {
   static const QStringList order = {
-    QStringLiteral("font"), QStringLiteral("spacing"), QStringLiteral("corner"),
-    QStringLiteral("effects"), QStringLiteral("bar"), QStringLiteral("panels"), QStringLiteral("launcher")
+    QStringLiteral("ui"), QStringLiteral("roles"), QStringLiteral("apps"), QStringLiteral("font"),
+    QStringLiteral("spacing"), QStringLiteral("corner"), QStringLiteral("effects"),
+    QStringLiteral("bar"), QStringLiteral("panels"), QStringLiteral("launcher"), QStringLiteral("hyprland")
   };
 
   QMap<QString, QList<QPair<QString, QString>>> sections;
@@ -769,7 +1178,7 @@ QString SystemCore::renderShellToml(const QVariantMap& values) const {
   return lines.join(QLatin1Char('\n'));
 }
 
-QVariantMap SystemCore::defaultHyprOverrides() const {
+QVariantMap SystemCore::defaultHyprTheme() const {
   return {
     {QStringLiteral("gaps_in"), 3},
     {QStringLiteral("gaps_out"), 5},
@@ -780,12 +1189,71 @@ QVariantMap SystemCore::defaultHyprOverrides() const {
     {QStringLiteral("blur_enabled"), true},
     {QStringLiteral("blur_size"), 6},
     {QStringLiteral("blur_passes"), 2},
-    {QStringLiteral("shadow_enabled"), true},
+    {QStringLiteral("shadow_enabled"), true}
+  };
+}
+
+QVariantMap SystemCore::defaultHyprGlobal() const {
+  return {
     {QStringLiteral("animations_enabled"), true},
     {QStringLiteral("follow_mouse"), 1},
     {QStringLiteral("natural_scroll"), true},
-    {QStringLiteral("vrr"), 2}
+    {QStringLiteral("vrr"), 2},
+    {QStringLiteral("monitor_scale"), 0.0}
   };
+}
+
+QVariantMap SystemCore::normalizeHyprTheme(const QVariantMap& raw) const {
+  return normalizeHyprThemeMap(raw, defaultHyprTheme());
+}
+
+QVariantMap SystemCore::defaultHyprOverrides() const {
+  QVariantMap merged = defaultHyprTheme();
+  const QVariantMap glob = defaultHyprGlobal();
+  for (auto it = glob.constBegin(); it != glob.constEnd(); ++it) {
+    merged.insert(it.key(), it.value());
+  }
+  return merged;
+}
+
+QVariantMap SystemCore::parseHyprGlobal(const QString& raw) const {
+  const QVariantMap def = defaultHyprGlobal();
+  static const QRegularExpression metaRe(QStringLiteral("^--\\s*hyprvibe-settings:\\s*(\\{[^\\n]*\\})"), QRegularExpression::MultilineOption);
+  const QRegularExpressionMatch m = metaRe.match(raw);
+  if (m.hasMatch()) {
+    const QJsonDocument doc = QJsonDocument::fromJson(m.captured(1).toUtf8());
+    if (doc.isObject()) {
+      return normalizeHyprGlobalMap(doc.object().toVariantMap(), def);
+    }
+  }
+  return def;
+}
+
+QString SystemCore::renderHyprGlobal(const QVariantMap& rawState) const {
+  const QVariantMap s = normalizeHyprGlobalMap(rawState, defaultHyprGlobal());
+  const QByteArray jsonMeta = QJsonDocument(QJsonObject::fromVariantMap(s)).toJson(QJsonDocument::Compact);
+
+  QStringList lines = {
+    QStringLiteral("-- Auto-generated by HyprVibe Settings GUI (git-untracked global hardware/input overrides)"),
+    QStringLiteral("-- hyprvibe-settings: ") + QString::fromUtf8(jsonMeta),
+    QStringLiteral("hl.config({"),
+    QStringLiteral("\tanimations = {"),
+    QStringLiteral("\t\tenabled = ") + (s.value(QStringLiteral("animations_enabled")).toBool() ? QStringLiteral("true") : QStringLiteral("false")) + QLatin1Char(','),
+    QStringLiteral("\t},"),
+    QStringLiteral("\tmisc = {"),
+    QStringLiteral("\t\tvrr = ") + QString::number(s.value(QStringLiteral("vrr")).toInt()) + QLatin1Char(','),
+    QStringLiteral("\t},"),
+    QStringLiteral("\tinput = {"),
+    QStringLiteral("\t\tfollow_mouse = ") + QString::number(s.value(QStringLiteral("follow_mouse")).toInt()) + QLatin1Char(','),
+    QStringLiteral("\t\ttouchpad = {"),
+    QStringLiteral("\t\t\tnatural_scroll = ") + (s.value(QStringLiteral("natural_scroll")).toBool() ? QStringLiteral("true") : QStringLiteral("false")) + QLatin1Char(','),
+    QStringLiteral("\t\t},"),
+    QStringLiteral("\t},"),
+    QStringLiteral("})"),
+  };
+  appendMonitorScaleLuaLines(lines, s.value(QStringLiteral("monitor_scale")).toDouble());
+  lines.append(QString());
+  return lines.join(QLatin1Char('\n'));
 }
 
 QVariantMap SystemCore::parseHyprOverrides(const QString& raw) const {
@@ -805,7 +1273,7 @@ QString SystemCore::renderHyprOverrides(const QVariantMap& rawState) const {
   const QVariantMap s = normalizeHyprMap(rawState, defaultHyprOverrides());
   const QByteArray jsonMeta = QJsonDocument(QJsonObject::fromVariantMap(s)).toJson(QJsonDocument::Compact);
 
-  const QStringList lines = {
+  QStringList lines = {
     QStringLiteral("-- Auto-generated by HyprVibe Settings GUI (git-untracked user overrides)"),
     QStringLiteral("-- hyprvibe-settings: ") + QString::fromUtf8(jsonMeta),
     QStringLiteral("hl.config({"),
@@ -840,8 +1308,9 @@ QString SystemCore::renderHyprOverrides(const QVariantMap& rawState) const {
     QStringLiteral("\t\t},"),
     QStringLiteral("\t},"),
     QStringLiteral("})"),
-    QString()
   };
+  appendMonitorScaleLuaLines(lines, s.value(QStringLiteral("monitor_scale")).toDouble());
+  lines.append(QString());
   return lines.join(QLatin1Char('\n'));
 }
 

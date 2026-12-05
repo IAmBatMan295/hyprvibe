@@ -81,9 +81,19 @@ load_colors_file() {
     [[ -n "${THEME_COLORS[color14]:-}" ]] || THEME_COLORS[color14]="${THEME_COLORS[bright_cyan]:-${THEME_COLORS[color6]}}"
     [[ -n "${THEME_COLORS[color15]:-}" ]] || THEME_COLORS[color15]="${THEME_COLORS[white]}"
 
+    # Default font roles/apps (overridden if load_fonts_file is called)
+    [[ -n "${THEME_COLORS[font_heading]:-}" ]] || THEME_COLORS[font_heading]="JetBrainsMono Nerd Font"
+    [[ -n "${THEME_COLORS[font_body]:-}" ]] || THEME_COLORS[font_body]="JetBrainsMono Nerd Font"
+    [[ -n "${THEME_COLORS[font_mono]:-}" ]] || THEME_COLORS[font_mono]="JetBrainsMono Nerd Font"
+    [[ -n "${THEME_COLORS[font_clock]:-}" ]] || THEME_COLORS[font_clock]="JetBrainsMono Nerd Font"
+    [[ -n "${THEME_COLORS[font_terminal]:-}" ]] || THEME_COLORS[font_terminal]="JetBrainsMono Nerd Font"
+    [[ -n "${THEME_COLORS[font_terminal_size]:-}" ]] || THEME_COLORS[font_terminal_size]="12"
+    [[ -n "${THEME_COLORS[font_gtk]:-}" ]] || THEME_COLORS[font_gtk]="JetBrainsMono Nerd Font"
+
     # Generate _strip and _rgb versions for every color
     local k v
     for k in "${!THEME_COLORS[@]}"; do
+        [[ "$k" == font_* ]] && continue
         v="${THEME_COLORS[$k]}"
         THEME_COLORS["${k}_strip"]="${v#\#}"
         if [[ "$v" =~ ^#[0-9A-Fa-f]{6}$ ]]; then
@@ -92,6 +102,302 @@ load_colors_file() {
     done
 
     return 0
+}
+
+_parse_ini_toml_pairs() {
+    awk '
+        function trim(s) {
+            sub(/^[[:space:]]+/, "", s)
+            sub(/[[:space:]]+$/, "", s)
+            return s
+        }
+        function strip_comment(line,    i, ch, in_dq, in_sq, esc, out) {
+            in_dq = 0; in_sq = 0; esc = 0; out = ""
+            for (i = 1; i <= length(line); i++) {
+                ch = substr(line, i, 1)
+                if (esc) { out = out ch; esc = 0; continue }
+                if (ch == "\\" && in_dq) { out = out ch; esc = 1; continue }
+                if (ch == "\"" && !in_sq) { in_dq = !in_dq; out = out ch; continue }
+                if (ch == "\047" && !in_dq) { in_sq = !in_sq; out = out ch; continue }
+                if (ch == "#" && !in_dq && !in_sq) break
+                out = out ch
+            }
+            return out
+        }
+        function unquote(v,    first, last, body, i, ch, out) {
+            v = trim(v)
+            if (length(v) >= 2) {
+                first = substr(v, 1, 1)
+                last = substr(v, length(v), 1)
+                if (first == "\"" && last == "\"") {
+                    body = substr(v, 2, length(v) - 2)
+                    out = ""
+                    for (i = 1; i <= length(body); i++) {
+                        ch = substr(body, i, 1)
+                        if (ch == "\\" && i < length(body)) {
+                            i++
+                            out = out substr(body, i, 1)
+                        } else {
+                            out = out ch
+                        }
+                    }
+                    return out
+                }
+                if (first == "\047" && last == "\047") {
+                    return substr(v, 2, length(v) - 2)
+                }
+            }
+            return v
+        }
+        FNR == 1 { sec = "" }
+        {
+            line = trim(strip_comment($0))
+            if (line == "") next
+            if (line ~ /^\[[A-Za-z0-9_.-]+\]$/) {
+                sec = substr(line, 2, length(line) - 2)
+                next
+            }
+            if (sec == "") next
+            eq = index(line, "=")
+            if (eq > 0) {
+                k = trim(substr(line, 1, eq - 1))
+                val = unquote(substr(line, eq + 1))
+                if (k != "" && val != "") {
+                    printf "%s\t%s\t%s\n", sec, k, val
+                }
+            }
+        }
+    ' "$@"
+}
+
+load_fonts_file() {
+    local files=() f
+    for f in "$@"; do
+        [[ -r "$f" ]] && files+=("$f")
+    done
+
+    local heading="JetBrainsMono Nerd Font"
+    local body="JetBrainsMono Nerd Font"
+    local mono="JetBrainsMono Nerd Font"
+    local clock="JetBrainsMono Nerd Font"
+    local terminal="JetBrainsMono Nerd Font"
+    local gtk="JetBrainsMono Nerd Font"
+
+    if (( ${#files[@]} > 0 )); then
+        local sec key val
+        while IFS=$'\t' read -r sec key val; do
+            case "${sec}.${key}" in
+                roles.heading)  [[ -n "$val" ]] && heading="$val" ;;
+                roles.body)     [[ -n "$val" ]] && body="$val" ;;
+                roles.mono)     [[ -n "$val" ]] && mono="$val" ;;
+                roles.clock)    [[ -n "$val" ]] && clock="$val" ;;
+                apps.terminal)  [[ -n "$val" ]] && terminal="$val" ;;
+                apps.gtk)       [[ -n "$val" ]] && gtk="$val" ;;
+            esac
+        done < <(_parse_ini_toml_pairs "${files[@]}")
+    fi
+
+    THEME_COLORS[font_heading]="$heading"
+    THEME_COLORS[font_body]="$body"
+    THEME_COLORS[font_mono]="$mono"
+    THEME_COLORS[font_clock]="$clock"
+    THEME_COLORS[font_terminal]="$terminal"
+    THEME_COLORS[font_gtk]="$gtk"
+    return 0
+}
+
+write_effective_fonts_toml() {
+    local out_path="$1"
+    local out_dir out_base tmp_out
+    out_dir="$(dirname "$out_path")"
+    out_base="$(basename "$out_path")"
+    mkdir -p "$out_dir"
+    tmp_out="$(mktemp "${out_dir}/.${out_base}.XXXXXX")"
+
+    local h="${THEME_COLORS[font_heading]:-JetBrainsMono Nerd Font}"
+    local b="${THEME_COLORS[font_body]:-JetBrainsMono Nerd Font}"
+    local m="${THEME_COLORS[font_mono]:-JetBrainsMono Nerd Font}"
+    local c="${THEME_COLORS[font_clock]:-JetBrainsMono Nerd Font}"
+    local t="${THEME_COLORS[font_terminal]:-JetBrainsMono Nerd Font}"
+    local g="${THEME_COLORS[font_gtk]:-JetBrainsMono Nerd Font}"
+    local eh="${h//\\/\\\\}"; eh="${eh//\"/\\\"}"
+    local eb="${b//\\/\\\\}"; eb="${eb//\"/\\\"}"
+    local em="${m//\\/\\\\}"; em="${em//\"/\\\"}"
+    local ec="${c//\\/\\\\}"; ec="${ec//\"/\\\"}"
+    local et="${t//\\/\\\\}"; et="${et//\"/\\\"}"
+    local eg="${g//\\/\\\\}"; eg="${eg//\"/\\\"}"
+
+    printf '[roles]\nheading = "%s"\nbody = "%s"\nmono = "%s"\nclock = "%s"\n\n[apps]\nterminal = "%s"\ngtk = "%s"\n' \
+        "$eh" "$eb" "$em" "$ec" "$et" "$eg" > "$tmp_out"
+    chmod 644 "$tmp_out" 2>/dev/null || true
+    mv -f "$tmp_out" "$out_path"
+}
+
+merge_theme_toml_to_shell() {
+    local out_path="$1"
+    shift
+    local files=() f
+    for f in "$@"; do
+        [[ -r "$f" ]] && files+=("$f")
+    done
+    (( ${#files[@]} > 0 )) || return 0
+
+    local out_dir out_base tmp_out
+    out_dir="$(dirname "$out_path")"
+    out_base="$(basename "$out_path")"
+    mkdir -p "$out_dir"
+    tmp_out="$(mktemp "${out_dir}/.${out_base}.XXXXXX")"
+
+    awk '
+        function trim(s) {
+            sub(/^[[:space:]]+/, "", s)
+            sub(/[[:space:]]+$/, "", s)
+            return s
+        }
+        function strip_comment(line,    i, ch, in_dq, in_sq, esc, out) {
+            in_dq = 0; in_sq = 0; esc = 0; out = ""
+            for (i = 1; i <= length(line); i++) {
+                ch = substr(line, i, 1)
+                if (esc) { out = out ch; esc = 0; continue }
+                if (ch == "\\" && in_dq) { out = out ch; esc = 1; continue }
+                if (ch == "\"" && !in_sq) { in_dq = !in_dq; out = out ch; continue }
+                if (ch == "\047" && !in_dq) { in_sq = !in_sq; out = out ch; continue }
+                if (ch == "#" && !in_dq && !in_sq) break
+                out = out ch
+            }
+            return out
+        }
+        function is_excluded(sec, key) {
+            if (sec == "hyprland" && (key == "gaps_in" || key == "gaps_out" || key == "border_size" || key == "rounding" || key == "active_opacity" || key == "inactive_opacity" || key == "blur_enabled" || key == "blur_size" || key == "blur_passes" || key == "shadow_enabled")) return 1
+            if (sec == "roles" || sec == "apps") return 1
+            return 0
+        }
+        FNR == 1 { sec = "" }
+        {
+            line = trim(strip_comment($0))
+            if (line == "") next
+            if (line ~ /^\[[A-Za-z0-9_.-]+\]$/) {
+                sec = substr(line, 2, length(line) - 2)
+                if (!(sec in sec_seen) && sec != "roles" && sec != "apps") {
+                    sec_seen[sec] = 1
+                    sec_order[++sec_count] = sec
+                }
+                next
+            }
+            if (sec == "") next
+            eq = index(line, "=")
+            if (eq > 0) {
+                k = trim(substr(line, 1, eq - 1))
+                v = trim(substr(line, eq + 1))
+                if (k == "" || is_excluded(sec, k)) next
+                pk = sec SUBSEP k
+                if (!(pk in key_seen)) {
+                    key_seen[pk] = 1
+                    sec_kcount[sec]++
+                    sec_keys[sec, sec_kcount[sec]] = k
+                }
+                vals[pk] = v
+            }
+        }
+        END {
+            for (si = 1; si <= sec_count; si++) {
+                s = sec_order[si]
+                cnt = sec_kcount[s] + 0
+                if (cnt == 0) continue
+                if (si > 1) printf "\n"
+                printf "[%s]\n", s
+                for (ki = 1; ki <= cnt; ki++) {
+                    k = sec_keys[s, ki]
+                    printf "%s = %s\n", k, vals[s, k]
+                }
+            }
+        }
+    ' "${files[@]}" > "$tmp_out"
+    chmod 644 "$tmp_out" 2>/dev/null || true
+    mv -f "$tmp_out" "$out_path"
+}
+
+render_hypr_theme_lua() {
+    local out_path="$1"
+    shift
+    local files=() f
+    for f in "$@"; do
+        [[ -r "$f" ]] && files+=("$f")
+    done
+
+    local out_dir out_base tmp_out
+    out_dir="$(dirname "$out_path")"
+    out_base="$(basename "$out_path")"
+    mkdir -p "$out_dir"
+    tmp_out="$(mktemp "${out_dir}/.${out_base}.XXXXXX")"
+
+    if (( ${#files[@]} == 0 )); then
+        printf '%s\n' '-- No per-theme Hyprland appearance overrides' > "$tmp_out"
+        chmod 644 "$tmp_out" 2>/dev/null || true
+        mv -f "$tmp_out" "$out_path"
+        return 0
+    fi
+
+    local sec key val
+    local -A hv=()
+    while IFS=$'\t' read -r sec key val; do
+        [[ "$sec" == "hyprland" ]] || continue
+        case "$key" in
+            gaps_in|gaps_out|border_size|rounding|active_opacity|inactive_opacity|blur_enabled|blur_size|blur_passes|shadow_enabled)
+                hv["$key"]="$val"
+                ;;
+        esac
+    done < <(_parse_ini_toml_pairs "${files[@]}")
+
+    if (( ${#hv[@]} == 0 )); then
+        printf '%s\n' '-- No per-theme Hyprland appearance overrides' > "$tmp_out"
+        chmod 644 "$tmp_out" 2>/dev/null || true
+        mv -f "$tmp_out" "$out_path"
+        return 0
+    fi
+
+    local json_parts=() k v
+    for k in gaps_in gaps_out border_size rounding active_opacity inactive_opacity blur_enabled blur_size blur_passes shadow_enabled; do
+        [[ -n "${hv[$k]:-}" ]] || continue
+        v="${hv[$k]}"
+        json_parts+=("\"${k}\":${v}")
+    done
+    local IFS=,
+    local json_meta="{${json_parts[*]}}"
+
+    {
+        printf -- '-- Auto-generated per-theme Hyprland appearance overrides\n'
+        printf -- '-- hyprvibe-settings: %s\n' "$json_meta"
+        printf 'hl.config({\n'
+        if [[ -n "${hv[gaps_in]:-}" || -n "${hv[gaps_out]:-}" || -n "${hv[border_size]:-}" ]]; then
+            printf '\tgeneral = {\n'
+            [[ -n "${hv[gaps_in]:-}" ]] && printf '\t\tgaps_in = %s,\n' "${hv[gaps_in]}"
+            [[ -n "${hv[gaps_out]:-}" ]] && printf '\t\tgaps_out = %s,\n' "${hv[gaps_out]}"
+            [[ -n "${hv[border_size]:-}" ]] && printf '\t\tborder_size = %s,\n' "${hv[border_size]}"
+            printf '\t},\n'
+        fi
+        if [[ -n "${hv[rounding]:-}" || -n "${hv[active_opacity]:-}" || -n "${hv[inactive_opacity]:-}" || -n "${hv[blur_enabled]:-}" || -n "${hv[blur_size]:-}" || -n "${hv[blur_passes]:-}" || -n "${hv[shadow_enabled]:-}" ]]; then
+            printf '\tdecoration = {\n'
+            [[ -n "${hv[rounding]:-}" ]] && printf '\t\trounding = %s,\n' "${hv[rounding]}"
+            [[ -n "${hv[active_opacity]:-}" ]] && printf '\t\tactive_opacity = %s,\n' "${hv[active_opacity]}"
+            [[ -n "${hv[inactive_opacity]:-}" ]] && printf '\t\tinactive_opacity = %s,\n' "${hv[inactive_opacity]}"
+            if [[ -n "${hv[blur_enabled]:-}" || -n "${hv[blur_size]:-}" || -n "${hv[blur_passes]:-}" ]]; then
+                printf '\t\tblur = {\n'
+                [[ -n "${hv[blur_enabled]:-}" ]] && printf '\t\t\tenabled = %s,\n' "${hv[blur_enabled]}"
+                [[ -n "${hv[blur_size]:-}" ]] && printf '\t\t\tsize = %s,\n' "${hv[blur_size]}"
+                [[ -n "${hv[blur_passes]:-}" ]] && printf '\t\t\tpasses = %s,\n' "${hv[blur_passes]}"
+                printf '\t\t},\n'
+            fi
+            if [[ -n "${hv[shadow_enabled]:-}" ]]; then
+                printf '\t\tshadow = {\n\t\t\tenabled = %s,\n\t\t},\n' "${hv[shadow_enabled]}"
+            fi
+            printf '\t},\n'
+        fi
+        printf '})\n'
+    } > "$tmp_out"
+
+    chmod 644 "$tmp_out" 2>/dev/null || true
+    mv -f "$tmp_out" "$out_path"
 }
 
 get_theme_color() {

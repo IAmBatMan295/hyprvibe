@@ -46,7 +46,7 @@ Rectangle {
       dividerWidth: 0
       iconText: root.promptIcon
       iconColor: Qt.rgba(PanelStyle.darkBackground.r, PanelStyle.darkBackground.g, PanelStyle.darkBackground.b, 1.0)
-      fontFamily: PanelStyle.fontFamily
+      fontFamily: PanelStyle.iconFontFamily
       fontSize: PanelStyle.smallSize
     }
 
@@ -104,7 +104,7 @@ Rectangle {
         textFormat: Text.PlainText
         text: "󰅖"
         color: clearMouse.containsMouse ? PanelStyle.accent : PanelStyle.mutedText
-        font.family: PanelStyle.fontFamily
+        font.family: PanelStyle.iconFontFamily
         font.pixelSize: PanelStyle.smallSize
       }
 

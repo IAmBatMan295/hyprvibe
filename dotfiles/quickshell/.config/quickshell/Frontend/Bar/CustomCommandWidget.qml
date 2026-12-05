@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Backend.Config
+import qs.Frontend.Styles
 import qs.Frontend.Ui
 
 // Generic script-polling bar button for `type: "command"` entries in shell.json.
@@ -37,7 +38,8 @@ WidgetButton {
   keepSpace: setting("keepSpace", false) === true
   horizontalMargin: Number(setting("horizontalMargin", 7.5))
   verticalPadding: Number(setting("verticalPadding", 6))
-  fontSize: Number(setting("fontSize", 12))
+  fontFamily: bar ? bar.monoFontFamily : BarStyle.monoFontFamily
+  fontSize: Number(setting("fontSize", BarStyle.fontSize))
 
   onPressed: function(button) {
     var command = ""

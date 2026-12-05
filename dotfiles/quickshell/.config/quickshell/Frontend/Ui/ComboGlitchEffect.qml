@@ -1,9 +1,9 @@
 import QtQuick
 import qs.Backend.Config
 
-// Reusable combined glitch + CRT container (Effects 1 + 4 + 5).
+// Reusable combined glitch + burst CRT container (Effects 1 + 4 + 5).
 // Driven declaratively by Style tokens (`componentId` -> shell.toml [effects])
-// so global user settings / GUI toggles can swap effect modes live.
+// with zero continuous shader overhead between 480ms bursts.
 //
 // Supported glitchMode: "none" | "spatial" | "data" | "crt" | "combo"
 // Supported crtMode:    "off" | "burst" | "fulltime"
@@ -26,7 +26,7 @@ Item {
   readonly property bool _useData: glitchMode === "data" || glitchMode === "combo"
   readonly property bool _useCrtBurst: glitchMode === "crt" || glitchMode === "combo"
   readonly property var dataEffect: sharedDataEffect ? sharedDataEffect : dataFx
-  readonly property bool bursting: !suspended && (spatialFx.active || dataEffect.active || _crtBurstIntensity > 0.02)
+  readonly property bool bursting: !suspended && (spatialFx.active || dataEffect.active || _crtBurstIntensity > 0.005)
 
   property real _crtBurstIntensity: 0.0
 
@@ -83,6 +83,7 @@ Item {
   CrtShaderEffect {
     anchors.fill: parent
     suspended: root.suspended
+    animateAmbient: root.crtMode === "fulltime"
     active: !root.suspended && Style.effects.enabled && (
       root.crtMode === "fulltime" ||
       (root.crtMode === "burst" && root._crtBurstIntensity > 0.005)

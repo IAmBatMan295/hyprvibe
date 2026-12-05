@@ -48,6 +48,7 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
+    fontFamily: root.bar ? root.bar.clockFontFamily : BarStyle.clockFontFamily
     text: root.vertical ? "" : root.displayText
     labelVisible: !root.vertical
     fontBold: true

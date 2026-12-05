@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Backend.Config
 
 // Left-anchored header/search icon badge whose top-left and bottom-left corners match the
 // parent's concentric inner border curve while its right edge stays square flush against the divider.
@@ -12,7 +13,7 @@ Item {
   property real dividerWidth: 1
   property string iconText: ""
   property color iconColor: "white"
-  property string fontFamily: "monospace"
+  property string fontFamily: Style.font.iconFamily
   property real fontSize: 14
   property bool fontBold: false
   property real iconOpacity: 1.0

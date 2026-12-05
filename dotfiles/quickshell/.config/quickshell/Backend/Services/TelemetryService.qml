@@ -187,7 +187,6 @@ QtObject {
   property string _rmpcTitle: ""
   property string _rmpcArtist: ""
   property string _rmpcFile: ""
-  property bool _rmpcRefreshPending: false
 
   readonly property string playbackState: _rmpcState
   readonly property string songTitle: _rmpcTitle
@@ -209,67 +208,22 @@ QtObject {
 
   function _triggerMpdPoll() {
     if (root.telemetrySuspended || !root.hasMediaWidget) return
-    if (SystemCore.isMpdListening()) {
-      if (rmpcPollProc.running) {
-        root._rmpcRefreshPending = true
-      } else {
-        rmpcPollProc.running = true
-      }
-    } else {
+    var m = SystemCore.queryMpdStatus()
+    if (!m || !m.state) {
       root._rmpcState = "Stop"
       root._clearMpdTrack()
+      return
     }
-  }
-
-  property Process rmpcPollProc: Process {
-    command: ["bash", "-c", "rmpc status 2>/dev/null; echo '---'; rmpc song 2>/dev/null"]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        var str = String(text || "").trim()
-        var sepIdx = str.indexOf("---")
-        var statusRaw = sepIdx >= 0 ? str.slice(0, sepIdx).trim() : str
-        var songRaw = sepIdx >= 0 ? str.slice(sepIdx + 3).trim() : ""
-
-        if (!statusRaw) {
-          root._rmpcState = "Stop"
-          root._clearMpdTrack()
-        } else {
-          try {
-            var st = JSON.parse(statusRaw)
-            if (st && typeof st === "object" && st.state) {
-              root._rmpcState = root._normalizeRmpcState(st.state)
-            } else {
-              root._rmpcState = "Stop"
-            }
-          } catch (e) {
-            root._rmpcState = "Stop"
-          }
-
-          if (!songRaw || songRaw === "null") {
-            root._clearMpdTrack()
-          } else {
-            try {
-              var sg = JSON.parse(songRaw)
-              if (sg && typeof sg === "object") {
-                var meta = (sg.metadata && typeof sg.metadata === "object") ? sg.metadata : {}
-                root._rmpcFile = sg.file ? String(sg.file) : ""
-                root._rmpcTitle = meta.title ? String(meta.title) : (sg.title ? String(sg.title) : "")
-                root._rmpcArtist = meta.artist ? String(meta.artist) : (sg.artist ? String(sg.artist) : "")
-              } else {
-                root._clearMpdTrack()
-              }
-            } catch (e2) {
-              root._clearMpdTrack()
-            }
-          }
-        }
-
-        if (root._rmpcRefreshPending) {
-          root._rmpcRefreshPending = false
-          Qt.callLater(root._triggerMpdPoll)
-        }
-      }
+    root._rmpcState = root._normalizeRmpcState(m.state)
+    var f = m.file ? String(m.file) : ""
+    var t = m.title ? String(m.title) : ""
+    var a = m.artist ? String(m.artist) : ""
+    if (!f && !t && !a) {
+      root._clearMpdTrack()
+    } else {
+      root._rmpcFile = f
+      root._rmpcTitle = t
+      root._rmpcArtist = a
     }
   }
 

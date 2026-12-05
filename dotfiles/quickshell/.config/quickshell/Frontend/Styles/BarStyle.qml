@@ -13,9 +13,16 @@ QtObject {
   readonly property color muted: ThemeStore.muted
   readonly property color urgent: ThemeStore.urgent
 
-  readonly property string fontFamily: ThemeStore.valStr(["bar.font-family", "font.bar-family"], Style.font.family)
-  readonly property int fontSize: Math.max(8, ThemeStore.valInt(["bar.font-size"], Style.font.body))
+  readonly property string fontFamily: Style.font.bodyFamily
+  readonly property string headingFontFamily: Style.font.headingFamily
+  readonly property string monoFontFamily: Style.font.monoFamily
+  readonly property string clockFontFamily: Style.font.clockFamily
+  readonly property string iconFontFamily: Style.font.iconFamily
+  readonly property int fontSize: Style.resolveUiScaledInt(ThemeStore.firstSetValue(["bar.font-size"]), Style.font.body, 8)
   readonly property int cornerRadius: Math.max(0, ThemeStore.valInt(["bar.border-radius"], Style.cornerRadius))
+  readonly property bool transparent: ThemeStore.shellValues["bar.transparent"] !== undefined
+    ? ThemeStore.valBool(["bar.transparent"], false)
+    : (ShellConfig.barConfig && ShellConfig.barConfig.transparent === true)
 
   readonly property int sizeHorizontal: Style.bar.sizeHorizontal
   readonly property int sizeVertical: Style.bar.sizeVertical

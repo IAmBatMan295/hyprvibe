@@ -8,6 +8,9 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -134,7 +137,55 @@ int main(int argc, char** argv) {
   writeText(root + "/themes/invalid/notes.txt", "ignore\n");
   const QStringList th = core.listThemes(root + "/themes", root + "/user_themes");
   assert(th.size() == 1 && th.first() == "iron-man");
+  assert(core.listFontFamilies().size() <= 120);
+  const QStringList curated = SystemCore::curateFontFamilies({
+    QStringLiteral("Noto Sans"),
+    QStringLiteral("Noto Sans Adlam"),
+    QStringLiteral("Noto Serif Thai"),
+    QStringLiteral("Noto Serif"),
+    QStringLiteral("Noto Sans Mono"),
+    QStringLiteral("NotoSans Nerd Font"),
+    QStringLiteral("JetBrainsMono Nerd Font"),
+    QStringLiteral("JetBrainsMono Nerd Font Mono"),
+    QStringLiteral("JetBrainsMono NFP"),
+    QStringLiteral("JetBrainsMonoNL Nerd Font"),
+    QStringLiteral("BlexMono Nerd Font Mono ExtraLight"),
+    QStringLiteral("Monaspace Krypton SemiWide ExtraBold"),
+    QStringLiteral("SpaceMono Nerd Font [CF  ]"),
+    QStringLiteral("Orbitron"),
+    QStringLiteral("Ubuntu Sans Bold"),
+    QStringLiteral("Bitstream Vera Sans Bold"),
+    QStringLiteral("FreeSans"),
+    QStringLiteral("DejaVu Sans"),
+    QStringLiteral("FontAwesome"),
+    QStringLiteral("Noto Color Emoji"),
+    QStringLiteral("Sans Serif"),
+  });
+  assert(curated.contains(QStringLiteral("Noto Sans")));
+  assert(curated.contains(QStringLiteral("Noto Serif")));
+  assert(curated.contains(QStringLiteral("Noto Sans Mono")));
+  assert(curated.contains(QStringLiteral("NotoSans Nerd Font")));
+  assert(curated.contains(QStringLiteral("Noto Color Emoji")));
+  assert(curated.contains(QStringLiteral("JetBrainsMono Nerd Font")));
+  assert(curated.contains(QStringLiteral("Monaspace Krypton")));
+  assert(curated.contains(QStringLiteral("SpaceMono Nerd Font")));
+  assert(curated.contains(QStringLiteral("Orbitron")));
+  assert(curated.contains(QStringLiteral("Ubuntu Sans")));
+  assert(curated.contains(QStringLiteral("Bitstream Vera Sans")));
+  assert(curated.contains(QStringLiteral("FreeSans")));
+  assert(curated.contains(QStringLiteral("DejaVu Sans")));
+  assert(curated.contains(QStringLiteral("FontAwesome")));
+  assert(curated.contains(QStringLiteral("Sans Serif")));
+  assert(!curated.contains(QStringLiteral("Noto Sans Adlam")));
+  assert(!curated.contains(QStringLiteral("Noto Serif Thai")));
+  assert(!curated.contains(QStringLiteral("JetBrainsMono Nerd Font Mono")));
+  assert(!curated.contains(QStringLiteral("JetBrainsMono NFP")));
+  assert(!curated.contains(QStringLiteral("JetBrainsMonoNL Nerd Font")));
+  assert(!curated.contains(QStringLiteral("BlexMono Nerd Font Mono")));
+  assert(!curated.contains(QStringLiteral("Monaspace Krypton SemiWide ExtraBold")));
   assert(!core.monospaceFontFamily().isEmpty());
+  assert(!core.iconFontFamily().isEmpty());
+  assert(core.queryMpdStatus(root + QStringLiteral("/no_mpd")).value(QStringLiteral("state")).toString() == QStringLiteral("Stop"));
 
   QVariantMap layout;
   layout = core.toggleBarWidget(layout, "right", "hyprvibe.audio", true);
@@ -234,6 +285,110 @@ int main(int argc, char** argv) {
   const QString explicitIcon = core.syncIconTheme(QStringLiteral("Adwaita"), root + "/iconstate");
   assert(explicitIcon == QStringLiteral("Adwaita"));
   assert(QIcon::themeName() == QStringLiteral("Adwaita"));
+
+  // 12. Hyprland monitor_scale defaults/clamping/Lua rendering + [ui] scale TOML round-trip
+  const QVariantMap hyprDef = core.defaultHyprOverrides();
+  assert(std::abs(hyprDef.value(QStringLiteral("monitor_scale")).toDouble()) < 0.001);
+  const QVariantMap hyprClamped = core.parseHyprOverrides(
+    QStringLiteral("-- hyprvibe-settings: {\"monitor_scale\":9.5}\n"));
+  assert(std::abs(hyprClamped.value(QStringLiteral("monitor_scale")).toDouble() - 3.0) < 0.001);
+  const QVariantMap hyprSubMin = core.parseHyprOverrides(
+    QStringLiteral("-- hyprvibe-settings: {\"monitor_scale\":0.2}\n"));
+  assert(std::abs(hyprSubMin.value(QStringLiteral("monitor_scale")).toDouble() - 0.5) < 0.001);
+  QVariantMap hyprCustom = hyprDef;
+  hyprCustom.insert(QStringLiteral("monitor_scale"), 2.0);
+  const QString luaWithScale = core.renderHyprOverrides(hyprCustom);
+  assert(luaWithScale.contains(QStringLiteral("opts.scale = 2.00")));
+  const QString luaAutoScale = core.renderHyprOverrides(hyprDef);
+  assert(!luaAutoScale.contains(QStringLiteral("opts.scale =")));
+  const QString renderedUi = core.renderShellToml({{QStringLiteral("ui.scale"), 1.25}});
+  const QVariantMap parsedUi = core.parseShellToml(renderedUi);
+  assert(parsedUi.value(QStringLiteral("ui.scale")).toString() == QStringLiteral("1.25"));
+
+  // 13. Split Global vs Theme codecs, theme base preset loader, file cleanup & legacy migration
+  const QVariantMap hgDef = core.defaultHyprGlobal();
+  assert(hgDef.size() == 5);
+  assert(hgDef.contains(QStringLiteral("monitor_scale")) && hgDef.contains(QStringLiteral("animations_enabled")));
+  assert(!hgDef.contains(QStringLiteral("gaps_in")) && !hgDef.contains(QStringLiteral("rounding")));
+
+  const QVariantMap htDef = core.defaultHyprTheme();
+  assert(htDef.size() == 10);
+  assert(htDef.contains(QStringLiteral("gaps_in")) && htDef.contains(QStringLiteral("shadow_enabled")));
+  assert(!htDef.contains(QStringLiteral("monitor_scale")) && !htDef.contains(QStringLiteral("vrr")));
+
+  QVariantMap hgCustom = hgDef;
+  hgCustom.insert(QStringLiteral("monitor_scale"), 1.5);
+  hgCustom.insert(QStringLiteral("vrr"), 1);
+  hgCustom.insert(QStringLiteral("animations_enabled"), false);
+  const QString luaGlobal = core.renderHyprGlobal(hgCustom);
+  assert(!luaGlobal.contains(QStringLiteral("gaps_in")));
+  assert(!luaGlobal.contains(QStringLiteral("rounding")));
+  assert(luaGlobal.contains(QStringLiteral("opts.scale = 1.50")));
+  const QVariantMap hgParsed = core.parseHyprGlobal(luaGlobal);
+  assert(hgParsed.value(QStringLiteral("vrr")).toInt() == 1);
+  assert(hgParsed.value(QStringLiteral("animations_enabled")).toBool() == false);
+  assert(std::abs(hgParsed.value(QStringLiteral("monitor_scale")).toDouble() - 1.5) < 0.001);
+  assert(core.writeFileAtomic(root + QStringLiteral("/hypr-global.lua"), luaGlobal));
+  if (!QStandardPaths::findExecutable(QStringLiteral("luac")).isEmpty()) {
+    assert(QProcess::execute(QStringLiteral("luac"), {QStringLiteral("-p"), root + QStringLiteral("/hypr-global.lua")}) == 0);
+  }
+
+  writeText(root + QStringLiteral("/split_themes/iron-man/colors.toml"), "accent=\"#ff0000\"\n");
+  writeText(root + QStringLiteral("/split_themes/iron-man/fonts.toml"),
+            "[roles]\nheading = \"Adwaita Sans\"\nbody = \"Hack\"\n[apps]\nterminal = \"0xProto Nerd Font\"\ngtk = \"Cantarell\"\n");
+  writeText(root + QStringLiteral("/split_themes/iron-man/defaults.toml"),
+            "[effects]\nenabled = true\nbar-cpu-style = \"arc-reactor\"\n");
+  const QVariantMap baseVals = core.loadThemeBaseValues(root + QStringLiteral("/split_themes"), root + QStringLiteral("/no_user"), QStringLiteral("iron-man"));
+  assert(baseVals.value(QStringLiteral("roles.heading")).toString() == QStringLiteral("Adwaita Sans"));
+  assert(baseVals.value(QStringLiteral("roles.clock")).toString() == QStringLiteral("JetBrainsMono Nerd Font"));
+  assert(baseVals.value(QStringLiteral("apps.terminal")).toString() == QStringLiteral("0xProto Nerd Font"));
+  assert(baseVals.value(QStringLiteral("effects.enabled")).toString() == QStringLiteral("true"));
+  assert(baseVals.value(QStringLiteral("effects.bar-cpu-style")).toString() == QStringLiteral("arc-reactor"));
+
+  const QVariantMap splitTomlSrc = {
+    {QStringLiteral("roles.heading"), QStringLiteral("Adwaita Sans")},
+    {QStringLiteral("apps.gtk"), QStringLiteral("Cantarell")},
+    {QStringLiteral("hyprland.gaps_in"), 7},
+    {QStringLiteral("effects.enabled"), true},
+  };
+  const QString splitToml = core.renderShellToml(splitTomlSrc);
+  const QVariantMap splitParsed = core.parseShellToml(splitToml);
+  assert(splitParsed.value(QStringLiteral("roles.heading")).toString() == QStringLiteral("Adwaita Sans"));
+  assert(splitParsed.value(QStringLiteral("apps.gtk")).toString() == QStringLiteral("Cantarell"));
+  assert(splitParsed.value(QStringLiteral("hyprland.gaps_in")).toString() == QStringLiteral("7"));
+
+  // Legacy migration test
+  const QString legCfg = root + QStringLiteral("/leg_hv");
+  writeText(legCfg + QStringLiteral("/shell.toml"),
+            "[ui]\nscale = 1.15\n[launcher]\nanchor = \"top\"\n[font]\nbase-size = 16\nfamily = \"Hack\"\n[effects]\nenabled = true\n");
+  writeText(legCfg + QStringLiteral("/hypr-overrides.lua"),
+            "-- hyprvibe-settings: {\"animations_enabled\":false,\"monitor_scale\":1.25,\"gaps_in\":9,\"rounding\":12}\n");
+  assert(core.migrateLegacySettings(legCfg, QStringLiteral("gruvbox")));
+  assert(core.pathExists(legCfg + QStringLiteral("/global-shell.toml")));
+  assert(core.pathExists(legCfg + QStringLiteral("/hypr-global.lua")));
+  assert(core.pathExists(legCfg + QStringLiteral("/theme-overrides/gruvbox/theme.toml")));
+  assert(core.pathExists(legCfg + QStringLiteral("/theme-overrides/gruvbox/fonts.toml")));
+  assert(core.pathExists(legCfg + QStringLiteral("/shell.toml.legacy-bak")));
+  assert(core.pathExists(legCfg + QStringLiteral("/hypr-overrides.lua.legacy-bak")));
+  assert(!core.pathExists(legCfg + QStringLiteral("/shell.toml")));
+  const QVariantMap migGlobal = core.parseShellToml(core.readFileText(legCfg + QStringLiteral("/global-shell.toml")));
+  assert(migGlobal.value(QStringLiteral("ui.scale")).toString() == QStringLiteral("1.15"));
+  assert(migGlobal.value(QStringLiteral("launcher.anchor")).toString() == QStringLiteral("top"));
+  assert(!migGlobal.contains(QStringLiteral("effects.enabled")));
+  const QVariantMap migHyprG = core.parseHyprGlobal(core.readFileText(legCfg + QStringLiteral("/hypr-global.lua")));
+  assert(migHyprG.value(QStringLiteral("animations_enabled")).toBool() == false);
+  assert(std::abs(migHyprG.value(QStringLiteral("monitor_scale")).toDouble() - 1.25) < 0.001);
+  const QVariantMap migTheme = core.parseShellToml(core.readFileText(legCfg + QStringLiteral("/theme-overrides/gruvbox/theme.toml")));
+  assert(migTheme.value(QStringLiteral("font.base-size")).toString() == QStringLiteral("16"));
+  assert(migTheme.value(QStringLiteral("effects.enabled")).toString() == QStringLiteral("true"));
+  assert(migTheme.value(QStringLiteral("hyprland.gaps_in")).toString() == QStringLiteral("9"));
+  assert(migTheme.value(QStringLiteral("hyprland.rounding")).toString() == QStringLiteral("12"));
+  const QVariantMap migFonts = core.parseShellToml(core.readFileText(legCfg + QStringLiteral("/theme-overrides/gruvbox/fonts.toml")));
+  assert(migFonts.value(QStringLiteral("roles.heading")).toString() == QStringLiteral("Hack"));
+  assert(migFonts.value(QStringLiteral("roles.body")).toString() == QStringLiteral("Hack"));
+  // Delete cleanup check
+  assert(core.deleteFileIfExists(legCfg + QStringLiteral("/global-shell.toml")));
+  assert(!core.pathExists(legCfg + QStringLiteral("/global-shell.toml")));
 
   std::printf("hyprvibe-core-tests: ALL ASSERTIONS PASSED\n");
   return 0;

@@ -5,7 +5,8 @@ import qs.Frontend.Styles
 import qs.Frontend.Ui
 import ".."
 
-// Staged draft controls for Quickshell Bar position, widgets, ordering, clock, and per-bar typography.
+// Global structural controls for Quickshell Bar edge, autohide, widgets, ordering, and clock (~/.config/quickshell/user-shell.json).
+// Bar height, transparency, and typography live under PER-THEME / Bar & Panels.
 Column {
   id: root
 
@@ -16,7 +17,7 @@ Column {
     width: parent.width
     wrapMode: Text.WordWrap
     textFormat: Text.PlainText
-    text: "Applies to Quickshell status bar only (~/.config/quickshell/user-shell.json & shell.toml [bar])."
+    text: "Global Bar position, widgets, and layout (~/.config/quickshell/user-shell.json). Visual size & transparency live in PER-THEME / Bar & Panels."
     color: PanelStyle.mutedText
     font.family: PanelStyle.fontFamily
     font.pixelSize: PanelStyle.captionSize
@@ -25,7 +26,6 @@ Column {
   PanelSectionHeader {
     text: "POSITION & BEHAVIOR"
     foreground: PanelStyle.foreground
-    fontFamily: PanelStyle.fontFamily
   }
 
   SettingChoices {
@@ -47,19 +47,11 @@ Column {
     onToggledValue: function(v) { SettingsService.setDraftBarField("autohide", v) }
   }
 
-  SettingToggle {
-    label: "Transparent bar surface"
-    hint: "Blend bar into wallpaper instead of opaque fill"
-    checked: SettingsService.draftBarConfig.transparent === true
-    onToggledValue: function(v) { SettingsService.setDraftBarField("transparent", v) }
-  }
-
   PanelSeparator { foreground: PanelStyle.foreground }
 
   PanelSectionHeader {
     text: "BAR WIDGETS"
     foreground: PanelStyle.foreground
-    fontFamily: PanelStyle.fontFamily
   }
 
   Repeater {
@@ -79,16 +71,17 @@ Column {
   PanelSectionHeader {
     text: "RIGHT SECTION ORDER"
     foreground: PanelStyle.foreground
-    fontFamily: PanelStyle.fontFamily
   }
 
   Repeater {
-    model: (SettingsService.draftBarConfig.layout && SettingsService.draftBarConfig.layout.right) ? SettingsService.draftBarConfig.layout.right : []
+    model: (SettingsService.draftBarConfig.layout && SettingsService.draftBarConfig.layout.right)
+      ? SettingsService.draftBarConfig.layout.right : []
 
     delegate: Item {
       required property var modelData
       required property int index
-      readonly property var arr: (SettingsService.draftBarConfig.layout && SettingsService.draftBarConfig.layout.right) ? SettingsService.draftBarConfig.layout.right : []
+      readonly property var arr: (SettingsService.draftBarConfig.layout && SettingsService.draftBarConfig.layout.right)
+        ? SettingsService.draftBarConfig.layout.right : []
       readonly property string rawId: String((modelData && modelData.id) ? modelData.id : modelData)
 
       width: root.width
@@ -143,9 +136,8 @@ Column {
   PanelSeparator { foreground: PanelStyle.foreground }
 
   PanelSectionHeader {
-    text: "CLOCK & BAR OVERRIDES"
+    text: "CLOCK FORMAT"
     foreground: PanelStyle.foreground
-    fontFamily: PanelStyle.fontFamily
   }
 
   SettingChoices {
@@ -157,48 +149,5 @@ Column {
       { label: "24h Time", value: "HH:mm" }
     ]
     onSelectedValue: function(v) { SettingsService.setDraftClockFormat(v) }
-  }
-
-  SettingFontPicker {
-    label: "Bar font family"
-    hint: "Inherits Quickshell General font unless overridden here"
-    currentFamily: SettingsService.draftShellStr(["bar.font-family", "font.bar-family", "font.family"], Style.resolvedFontFamily)
-    overrideKey: "bar.font-family"
-    allowInherit: true
-    onPickedFamily: function(f) { SettingsService.setDraftShellOverride("bar.font-family", f) }
-    onClearedOverride: SettingsService.setDraftShellOverride("bar.font-family", "")
-  }
-
-  SettingSlider {
-    label: "Bar text size"
-    value: SettingsService.draftShellInt(["bar.font-size", "font.body"], Style.font.body)
-    minimum: 9
-    maximum: 20
-    step: 1
-    integer: true
-    suffix: "px"
-    onMovedValue: function(v) { SettingsService.setDraftShellOverride("bar.font-size", Math.round(v)) }
-  }
-
-  SettingSlider {
-    label: "Horizontal bar height"
-    value: SettingsService.draftShellInt(["bar.size-horizontal"], 26)
-    minimum: 20
-    maximum: 44
-    step: 1
-    integer: true
-    suffix: "px"
-    onMovedValue: function(v) { SettingsService.setDraftShellOverride("bar.size-horizontal", Math.round(v)) }
-  }
-
-  SettingSlider {
-    label: "Bar icon size"
-    value: SettingsService.draftShellInt(["bar.icon-font"], 13)
-    minimum: 10
-    maximum: 22
-    step: 1
-    integer: true
-    suffix: "px"
-    onMovedValue: function(v) { SettingsService.setDraftShellOverride("bar.icon-font", Math.round(v)) }
   }
 }

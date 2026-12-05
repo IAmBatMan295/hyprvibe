@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Backend.Config
+import qs.Backend.Services
 import qs.Frontend.Styles
 import HyprVibeLauncher
 
@@ -20,6 +21,7 @@ Item {
                                        || (root.runtimeDir + "/hyprvibe-launcher.sock")
 
   property bool open: false
+  onOpenChanged: SettingsService.launcherOpen = open
   property string activePreset: "drun"
   property bool viewPrintOnly: false
 
@@ -34,7 +36,13 @@ Item {
   property bool viewOnlyMatch: false
   property bool viewDynamicHeight: false
   property string viewResultFormat: "s"
-  property string viewFontFamily: Style.font.family
+  property string viewFontFamily: Style.font.bodyFamily
+  property string viewHeadingFontFamily: Style.font.headingFamily
+  property string viewMonoFontFamily: Style.font.monoFamily
+  property string viewIconFontFamily: Style.font.iconFamily
+  property bool viewRenderItemFontPreview: false
+  readonly property var overlayWindow: overlayLoader.item
+  property var _fontPickCallback: null
   property int viewFontSize: Math.max(10, Style.font.subtitle)
   property int viewBorderWidth: Math.max(3, Style.borderSize + 1)
   property int viewBorderRadius: Style.cornerRadius
@@ -52,6 +60,7 @@ Item {
   property int viewXOffset: 0
   property int viewYOffset: 0
   property int viewMargin: 16
+  property real viewUiScale: Style.uiScale
 
   // Resolved via LauncherStyle + Style/ThemeStore singletons so theme switches & shell.toml edits apply live
   readonly property var palette: LauncherStyle.palette
@@ -60,7 +69,12 @@ Item {
     var r = LauncherStyle.resolve(name, overrides)
     root.activePreset = r.presetName
     root.viewPrintOnly = r.printOnly
+    root.viewUiScale = r.uiScale || Style.uiScale
     root.viewFontFamily = r.fontFamily
+    root.viewHeadingFontFamily = r.headingFontFamily || r.fontFamily
+    root.viewMonoFontFamily = r.monoFontFamily || r.fontFamily
+    root.viewIconFontFamily = r.iconFontFamily || r.fontFamily
+    root.viewRenderItemFontPreview = (r.presetName === "fonts")
     root.viewFontSize = r.fontSize
     root.viewBorderWidth = r.borderWidth
     root.viewBorderRadius = r.borderRadius
@@ -101,12 +115,64 @@ Item {
   function closeAndFree() {
     root.open = false
     root.viewBenchAutoAck = false
+    root.viewRenderItemFontPreview = false
+    root._fontPickCallback = null
+    if (SettingsService.fontPickerOpen) SettingsService.fontPickerOpen = false
     Qt.callLater(function() {
       if (!root.open && !cppModel.hasActiveIpc()) {
         cppModel.clear()
         gc()
       }
     })
+  }
+
+  function openFontPicker(title, families, currentFamily, onPicked) {
+    if (cppModel.hasActiveIpc()) cppModel.replyIpc("CANCEL\n")
+    root.applyPreset("fonts", {
+      prompt: "󰛖 ",
+      placeholder: "Filter fonts for " + String(title || "role") + "..."
+    })
+    root._fontPickCallback = onPicked || null
+    var cur = String(currentFamily || "").trim()
+    var list = (families && families.length > 0) ? families : ["JetBrainsMono Nerd Font"]
+    var items = []
+    var initialIdx = 0
+    var seenActive = false
+    for (var i = 0; i < list.length; ++i) {
+      var fam = String(list[i] || "").trim()
+      if (!fam) continue
+      var active = cur !== "" && fam === cur
+      if (active) {
+        initialIdx = items.length
+        seenActive = true
+      }
+      items.push({
+        label: fam,
+        subtext: active ? "Active · AaBb 0123" : "AaBb 0123 Telemetry",
+        icon: "",
+        actionValue: fam,
+        isActive: active,
+        keywords: fam
+      })
+    }
+    if (cur !== "" && !seenActive) {
+      initialIdx = 0
+      items.unshift({
+        label: cur,
+        subtext: "Active · AaBb 0123",
+        icon: "",
+        actionValue: cur,
+        isActive: true,
+        keywords: cur
+      })
+    }
+    cppModel.query = ""
+    cppModel.loadItems(items)
+    root.viewInitialRow = initialIdx
+    SettingsService.fontPickerOpen = true
+    var wasOpen = root.open
+    root.open = true
+    if (wasOpen && overlayLoader.item) overlayLoader.item.prepareOpen()
   }
 
   function loadDesktopEntries(queryStr) {
@@ -149,6 +215,8 @@ Item {
       return
     }
     if (cppModel.hasActiveIpc()) cppModel.replyIpc("CANCEL\n")
+    root._fontPickCallback = null
+    if (SettingsService.fontPickerOpen) SettingsService.fontPickerOpen = false
     root.applyPreset(target, null)
     root.viewInitialRow = 0
     cppModel.query = ""
@@ -173,6 +241,8 @@ Item {
         root.closeAndFree()
         return
       }
+      root._fontPickCallback = null
+      if (SettingsService.fontPickerOpen) SettingsService.fontPickerOpen = false
       root.applyPreset(preset, req)
       if (req.itemCount > 0 || req.dmenu) {
         if (req.selectRow !== undefined && req.selectRow >= 0) {
@@ -186,8 +256,9 @@ Item {
                               ? Math.min(Number(req.selectRow), Math.max(0, cppModel.count - 1))
                               : 0
       }
+      var wasOpen = root.open
       root.open = true
-      if (overlayWin.visible) Qt.callLater(() => launcherView.prepareOpen(true))
+      if (wasOpen && overlayLoader.item) overlayLoader.item.prepareOpen()
     }
 
     onIpcClientCancelled: root.closeAndFree()
@@ -205,158 +276,178 @@ Item {
   }
 
   function focusOverlay(): void {
-    if (!root.open) return
-    launcherView.focusDefault()
+    if (!root.open || !overlayLoader.item) return
+    overlayLoader.item.focusView()
     Qt.callLater(function() {
-      if (root.open) launcherView.focusDefault()
+      if (root.open && overlayLoader.item) overlayLoader.item.focusView()
     })
   }
 
-  PanelWindow {
-    id: overlayWin
+  Loader {
+    id: overlayLoader
+    active: root.open
+    onLoaded: if (item && root.open) item.prepareOpen()
 
-    readonly property string anc: LauncherStyle.normalizeAnchor(root.viewAnchor)
-    readonly property bool ancLeft: anc === "left" || anc === "top-left" || anc === "bottom-left"
-    readonly property bool ancRight: anc === "right" || anc === "top-right" || anc === "bottom-right"
-    readonly property bool ancTop: anc === "top" || anc === "top-left" || anc === "top-right"
-    readonly property bool ancBottom: anc === "bottom" || anc === "bottom-left" || anc === "bottom-right"
+    sourceComponent: Component {
+      PanelWindow {
+        id: overlayWin
 
-    screen: root.activeScreen
-    visible: root.open
-    color: "transparent"
-    exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.namespace: "hyprvibe-launcher"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
-    anchors {
-      top: true
-      bottom: true
-      left: true
-      right: true
-    }
-
-    onVisibleChanged: {
-      if (visible) {
-        Qt.callLater(() => {
-          launcherView.prepareOpen(true)
+        function prepareOpen() {
+          const self = overlayWin
+          Qt.callLater(function() {
+            if (root.open && overlayLoader.item === self) launcherView.prepareOpen(true)
+          })
           root.focusOverlay()
-        })
-      }
-    }
+        }
 
-    onBackingWindowVisibleChanged: if (backingWindowVisible && root.open) root.focusOverlay()
-
-    // Full-screen invisible click/hover catcher prevents follow_mouse focus leak
-    // to windows below and enables outside click-to-exit without any dim shadow.
-    MouseArea {
-      anchors.fill: parent
-      acceptedButtons: Qt.AllButtons
-      hoverEnabled: true
-      onPressed: {
-        if (cppModel.hasActiveIpc()) cppModel.replyIpc("CANCEL\n")
-        root.closeAndFree()
-      }
-    }
-
-    Item {
-      id: cardContainer
-      width: launcherView.width
-      height: launcherView.height
-      x: {
-        var base = overlayWin.ancLeft
-          ? root.viewMargin
-          : (overlayWin.ancRight
-            ? Math.max(0, overlayWin.width - width - root.viewMargin)
-            : (overlayWin.width - width) / 2)
-        return Math.round(Math.max(0, Math.min(Math.max(0, overlayWin.width - width), base + root.viewXOffset)))
-      }
-      y: {
-        var base = overlayWin.ancTop
-          ? root.viewMargin
-          : (overlayWin.ancBottom
-            ? Math.max(0, overlayWin.height - height - root.viewMargin)
-            : (overlayWin.height - height) / 2)
-        return Math.round(Math.max(0, Math.min(Math.max(0, overlayWin.height - height), base + root.viewYOffset)))
-      }
-
-      MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.AllButtons
-        hoverEnabled: true
-        onPressed: function(mouse) {
-          mouse.accepted = true
+        function focusView() {
           launcherView.focusDefault()
         }
-      }
 
-      LauncherView {
-        id: launcherView
-        anchors.centerIn: parent
-        model: cppModel
-        palette: root.palette
-        fontFamily: root.viewFontFamily
-        fontBaseSize: root.viewFontSize
-        borderWidth: root.viewBorderWidth
-        borderRadius: root.viewBorderRadius
-        animationStyle: root.viewAnimStyle
-        animationDurationMs: root.viewAnimMs
-        presetName: root.activePreset
-        showSearch: root.viewShowSearch
-        showNumbers: root.viewShowNumbers
-        showIcons: root.viewShowIcons
-        showSubtext: root.viewShowSubtext
-        showPrompt: root.viewShowPrompt
-        showFooter: root.viewShowFooter
-        centerText: root.viewCenterText
-        allowCustomInput: root.viewAllowCustomInput
-        onlyMatch: root.viewOnlyMatch
-        dynamicHeight: root.viewDynamicHeight
-        resultFormat: root.viewResultFormat
-        promptText: root.viewPrompt
-        headerIcon: root.viewHeaderIcon
-        placeholderText: root.viewPlaceholder
-        cardWidth: root.viewWidth
-        visibleLines: root.viewLines
-        rowHeight: root.viewRowHeight
-        initialRow: root.viewInitialRow
-        benchAutoAck: root.viewBenchAutoAck
+        readonly property string anc: LauncherStyle.normalizeAnchor(root.viewAnchor)
+        readonly property bool ancLeft: anc === "left" || anc === "top-left" || anc === "bottom-left"
+        readonly property bool ancRight: anc === "right" || anc === "top-right" || anc === "bottom-right"
+        readonly property bool ancTop: anc === "top" || anc === "top-left" || anc === "top-right"
+        readonly property bool ancBottom: anc === "bottom" || anc === "bottom-left" || anc === "bottom-right"
 
-        onViewReadyForBench: {
-          if (cppModel.hasActiveIpc()) {
-            cppModel.replyIpc("OK\tBENCH_ACK\t" + cppModel.count + "\t" + cppModel.lastFilterUs
-                              + "\t" + launcherView.width + "x" + launcherView.height + "\n")
-          }
-          root.closeAndFree()
+        screen: root.activeScreen
+        visible: root.open
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.namespace: "hyprvibe-launcher"
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+        anchors {
+          top: true
+          bottom: true
+          left: true
+          right: true
         }
 
-        onAccepted: (actionValue, label, rowIndex) => {
-          var shouldLaunchApp = (root.activePreset === "drun" && !root.viewPrintOnly)
-          if (cppModel.hasActiveIpc()) {
-            cppModel.replyIpc("OK\t" + actionValue + "\n")
-          }
-          if (shouldLaunchApp) {
-            cppModel.recordLaunch(actionValue)
-            root.launchDesktopEntry(actionValue)
-          }
-          root.closeAndFree()
-        }
+        onBackingWindowVisibleChanged: if (backingWindowVisible && root.open) root.focusOverlay()
 
-        onCancelled: {
-          if (cppModel.hasActiveIpc()) {
-            cppModel.replyIpc("CANCEL\n")
-          }
-          root.closeAndFree()
-        }
-
-        onClearRequested: {
-          if (root.activePreset !== "clipboard") return
-          if (cppModel.hasActiveIpc()) {
-            cppModel.replyIpc("CLEAR\n")
+        // Full-screen invisible click/hover catcher prevents follow_mouse focus leak
+        // to windows below and enables outside click-to-exit without any dim shadow.
+        MouseArea {
+          anchors.fill: parent
+          acceptedButtons: Qt.AllButtons
+          hoverEnabled: true
+          onPressed: {
+            if (cppModel.hasActiveIpc()) cppModel.replyIpc("CANCEL\n")
             root.closeAndFree()
-          } else {
-            Quickshell.execDetached(["sh", "-c", "cliphist wipe && wl-copy --clear"])
-            root.closeAndFree()
+          }
+        }
+
+        Item {
+          id: cardContainer
+          width: launcherView.width
+          height: launcherView.height
+          x: {
+            var base = overlayWin.ancLeft
+              ? root.viewMargin
+              : (overlayWin.ancRight
+                ? Math.max(0, overlayWin.width - width - root.viewMargin)
+                : (overlayWin.width - width) / 2)
+            return Math.round(Math.max(0, Math.min(Math.max(0, overlayWin.width - width), base + root.viewXOffset)))
+          }
+          y: {
+            var base = overlayWin.ancTop
+              ? root.viewMargin
+              : (overlayWin.ancBottom
+                ? Math.max(0, overlayWin.height - height - root.viewMargin)
+                : (overlayWin.height - height) / 2)
+            return Math.round(Math.max(0, Math.min(Math.max(0, overlayWin.height - height), base + root.viewYOffset)))
+          }
+
+          MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
+            onPressed: function(mouse) {
+              mouse.accepted = true
+              launcherView.focusDefault()
+            }
+          }
+
+          LauncherView {
+            id: launcherView
+            anchors.centerIn: parent
+            model: cppModel
+            palette: root.palette
+            uiScale: root.viewUiScale
+            fontFamily: root.viewFontFamily
+            headingFontFamily: root.viewHeadingFontFamily
+            monoFontFamily: root.viewMonoFontFamily
+            iconFontFamily: root.viewIconFontFamily
+            renderItemFontPreview: root.viewRenderItemFontPreview
+            fontBaseSize: root.viewFontSize
+            borderWidth: root.viewBorderWidth
+            borderRadius: root.viewBorderRadius
+            animationStyle: root.viewAnimStyle
+            animationDurationMs: root.viewAnimMs
+            presetName: root.activePreset
+            showSearch: root.viewShowSearch
+            showNumbers: root.viewShowNumbers
+            showIcons: root.viewShowIcons
+            showSubtext: root.viewShowSubtext
+            showPrompt: root.viewShowPrompt
+            showFooter: root.viewShowFooter
+            centerText: root.viewCenterText
+            allowCustomInput: root.viewAllowCustomInput
+            onlyMatch: root.viewOnlyMatch
+            dynamicHeight: root.viewDynamicHeight
+            resultFormat: root.viewResultFormat
+            promptText: root.viewPrompt
+            headerIcon: root.viewHeaderIcon
+            placeholderText: root.viewPlaceholder
+            cardWidth: root.viewWidth
+            visibleLines: root.viewLines
+            rowHeight: root.viewRowHeight
+            initialRow: root.viewInitialRow
+            benchAutoAck: root.viewBenchAutoAck
+
+            onViewReadyForBench: {
+              if (cppModel.hasActiveIpc()) {
+                cppModel.replyIpc("OK\tBENCH_ACK\t" + cppModel.count + "\t" + cppModel.lastFilterUs
+                                  + "\t" + launcherView.width + "x" + launcherView.height + "\n")
+              }
+              root.closeAndFree()
+            }
+
+            onAccepted: (actionValue, label, rowIndex) => {
+              var shouldLaunchApp = (root.activePreset === "drun" && !root.viewPrintOnly)
+              var fontCb = root.activePreset === "fonts" ? root._fontPickCallback : null
+              if (cppModel.hasActiveIpc()) {
+                cppModel.replyIpc("OK\t" + actionValue + "\n")
+              }
+              if (typeof fontCb === "function") {
+                fontCb(actionValue)
+              }
+              if (shouldLaunchApp) {
+                cppModel.recordLaunch(actionValue)
+                root.launchDesktopEntry(actionValue)
+              }
+              root.closeAndFree()
+            }
+
+            onCancelled: {
+              if (cppModel.hasActiveIpc()) {
+                cppModel.replyIpc("CANCEL\n")
+              }
+              root.closeAndFree()
+            }
+
+            onClearRequested: {
+              if (root.activePreset !== "clipboard") return
+              if (cppModel.hasActiveIpc()) {
+                cppModel.replyIpc("CLEAR\n")
+                root.closeAndFree()
+              } else {
+                Quickshell.execDetached(["sh", "-c", "cliphist wipe && wl-copy --clear"])
+                root.closeAndFree()
+              }
+            }
           }
         }
       }
@@ -370,7 +461,7 @@ Item {
       PanelWindow {
         required property var modelData
         screen: modelData
-        visible: root.open && !!overlayWin.screen && modelData.name !== overlayWin.screen.name
+        visible: root.open && !!root.overlayWindow && modelData.name !== root.overlayWindow.screen.name
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.namespace: "hyprvibe-launcher-dismiss"
@@ -460,6 +551,5 @@ Item {
 
   Component.onCompleted: {
     cppModel.startIpcServer(root.socketPath)
-    void DesktopEntries.applications.values.length
   }
 }

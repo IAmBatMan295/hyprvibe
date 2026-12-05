@@ -10,6 +10,8 @@ import qs.Frontend.Ui
 PanelShell {
   id: root
   moduleName: "hyprvibe.audio"
+  panelItem: panelLoader.item
+  readonly property var _scrollArea: panelItem ? panelItem.scrollArea : null
 
   readonly property real barEdgeInset: button.barEdgeInset
 
@@ -126,14 +128,14 @@ PanelShell {
   }
 
   function resetScroll() {
-    if (!scrollArea) return
-    var flick = scrollArea.contentItem
+    if (!root._scrollArea) return
+    var flick = root._scrollArea.contentItem
     if (flick && flick.contentY !== undefined) flick.contentY = 0
   }
 
   function ensureCursorVisible(item) {
-    if (!item || !scrollArea) return
-    var flick = scrollArea.contentItem
+    if (!item || !root._scrollArea) return
+    var flick = root._scrollArea.contentItem
     if (!flick || flick.contentY === undefined) return
     var margin = 6
     var maxY = Math.max(0, (flick.contentHeight || 0) - flick.height)
@@ -205,15 +207,23 @@ PanelShell {
     }
   }
 
-  KeyboardPanel {
-    id: panel
-    anchorItem: button
-    owner: root
-    bar: root.bar
-    open: root.opened
-    focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(390))
-    contentHeight: panel.fittedContentHeight(outerColumn.implicitHeight, panel.maxPanelContentHeight)
+  Loader {
+    id: panelLoader
+    active: root.panelLoadedActive
+    asynchronous: false
+    onLoaded: root.attachPanelLoader(panelLoader)
+
+    sourceComponent: Component {
+      KeyboardPanel {
+        id: panel
+        property alias scrollArea: scrollArea
+        anchorItem: button
+        owner: root
+        bar: root.bar
+        open: root.opened
+        focusTarget: keyCatcher
+        contentWidth: panel.fittedContentWidth(Style.space(390))
+        contentHeight: panel.fittedContentHeight(outerColumn.implicitHeight, panel.maxPanelContentHeight)
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -291,6 +301,19 @@ PanelShell {
             property: "interactive"
             value: panelColumn.implicitHeight > scrollArea.height
           }
+          Binding {
+            target: scrollArea.contentItem
+            property: "boundsBehavior"
+            value: Flickable.StopAtBounds
+          }
+
+          SmoothWheelScroller {
+            parent: scrollArea
+            z: 5
+            target: scrollArea.contentItem
+            scrollBar: audioScroll
+            wheelStepPx: Style.space(52)
+          }
 
           Column {
             id: panelColumn
@@ -310,7 +333,6 @@ PanelShell {
                   id: outputHeader
                   text: "OUTPUT"
                   foreground: PanelStyle.foreground
-                  fontFamily: PanelStyle.fontFamily
                   anchors.left: parent.left
                   anchors.verticalCenter: parent.verticalCenter
                 }
@@ -320,7 +342,7 @@ PanelShell {
                   textFormat: Text.PlainText
                   text: GlitchBus.panelText(Math.round((outputSlider.dragging ? outputSlider.liveValue : AudioService.outputVolume) * 100) + "%")
                   color: PanelStyle.accent
-                  font.family: PanelStyle.fontFamily
+                  font.family: PanelStyle.monoFontFamily
                   font.pixelSize: PanelStyle.captionSize
                   font.bold: true
                   anchors.right: parent.right
@@ -399,7 +421,6 @@ PanelShell {
                   id: microphoneHeader
                   text: "INPUT"
                   foreground: PanelStyle.foreground
-                  fontFamily: PanelStyle.fontFamily
                   anchors.left: parent.left
                   anchors.verticalCenter: parent.verticalCenter
                 }
@@ -409,7 +430,7 @@ PanelShell {
                   textFormat: Text.PlainText
                   text: GlitchBus.panelText(Math.round((inputSlider.dragging ? inputSlider.liveValue : AudioService.inputVolume) * 100) + "%")
                   color: PanelStyle.accent
-                  font.family: PanelStyle.fontFamily
+                  font.family: PanelStyle.monoFontFamily
                   font.pixelSize: PanelStyle.captionSize
                   font.bold: true
                   anchors.right: parent.right
@@ -484,7 +505,6 @@ PanelShell {
               PanelSectionHeader {
                 text: "APP STREAMS"
                 foreground: PanelStyle.foreground
-                fontFamily: PanelStyle.fontFamily
               }
 
               Repeater {
@@ -501,6 +521,8 @@ PanelShell {
             }
           }
         }
+      }
+    }
       }
     }
   }
@@ -533,7 +555,7 @@ PanelShell {
         text: GlitchBus.panelGlyph(AudioService.sinkGlyph(sinkRow.node))
         color: sinkRow.hasCursor ? ThemeStore.accent : PanelStyle.foreground
         Behavior on color { ColorAnimation { duration: PanelStyle.hoverColorAnimMs } }
-        font.family: PanelStyle.fontFamily
+        font.family: PanelStyle.iconFontFamily
         font.pixelSize: PanelStyle.titleSize
         width: Style.space(22)
         horizontalAlignment: Text.AlignHCenter
@@ -596,7 +618,7 @@ PanelShell {
         text: GlitchBus.panelGlyph(AudioService.sourceGlyph(sourceRow.node))
         color: sourceRow.hasCursor ? ThemeStore.accent : PanelStyle.foreground
         Behavior on color { ColorAnimation { duration: PanelStyle.hoverColorAnimMs } }
-        font.family: PanelStyle.fontFamily
+        font.family: PanelStyle.iconFontFamily
         font.pixelSize: PanelStyle.titleSize
         width: Style.space(22)
         horizontalAlignment: Text.AlignHCenter
@@ -667,7 +689,7 @@ PanelShell {
           text: GlitchBus.panelGlyph(streamRow.streamMuted ? "󰝟" : "󰕾")
           color: streamRow.hasCursor ? ThemeStore.accent : PanelStyle.foreground
           Behavior on color { ColorAnimation { duration: PanelStyle.hoverColorAnimMs } }
-          font.family: PanelStyle.fontFamily
+          font.family: PanelStyle.iconFontFamily
           font.pixelSize: PanelStyle.titleSize
           width: Style.space(22)
           horizontalAlignment: Text.AlignHCenter
@@ -702,7 +724,7 @@ PanelShell {
           textFormat: Text.PlainText
           text: GlitchBus.panelText(Math.round(streamRow.streamVolume * 100) + "%")
           color: PanelStyle.accent
-          font.family: PanelStyle.fontFamily
+          font.family: PanelStyle.monoFontFamily
           font.pixelSize: PanelStyle.captionSize
           font.bold: true
           width: Style.space(36)

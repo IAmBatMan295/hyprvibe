@@ -29,6 +29,7 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
+    fontFamily: root.bar ? root.bar.monoFontFamily : BarStyle.monoFontFamily
     text: root.memoryText
     tooltipText: root.memoryTooltip
     fontBold: false

@@ -15,7 +15,6 @@ Column {
   PanelSectionHeader {
     text: "STAGED CONFIGURATION QUEUE"
     foreground: PanelStyle.foreground
-    fontFamily: PanelStyle.fontFamily
   }
 
   Text {
@@ -90,11 +89,21 @@ Column {
 
             Text {
               textFormat: Text.PlainText
-              text: "[" + modelData.sectionLabel + "]"
-              color: PanelStyle.accent
-              font.family: PanelStyle.fontFamily
+              text: "[" + (modelData.scopeBadge || "GLOBAL") + "]"
+              color: modelData.scope === "all"
+                ? PanelStyle.urgent
+                : (modelData.scope === "global" ? PanelStyle.mutedText : PanelStyle.accent)
+              font.family: PanelStyle.headingFontFamily
               font.pixelSize: PanelStyle.captionSize
               font.bold: true
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              text: modelData.sectionLabel
+              color: PanelStyle.mutedText
+              font.family: PanelStyle.fontFamily
+              font.pixelSize: PanelStyle.captionSize
             }
 
             Text {
@@ -114,7 +123,7 @@ Column {
             textFormat: Text.PlainText
             text: modelData.fromText + "  ->  " + modelData.toText
             color: PanelStyle.mutedText
-            font.family: PanelStyle.fontFamily
+            font.family: PanelStyle.monoFontFamily
             font.pixelSize: PanelStyle.captionSize
             elide: Text.ElideRight
           }

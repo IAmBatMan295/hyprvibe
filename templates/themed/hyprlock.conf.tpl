@@ -10,3 +10,6 @@ $theme_red = rgba({{ red_strip }}ff)
 $theme_yellow = rgba({{ yellow_strip }}ff)
 $theme_green = rgba({{ green_strip }}ff)
 $theme_placeholder = ##{{ muted_strip }}
+$theme_font_heading = {{ font_heading }}
+$theme_font_clock = {{ font_clock }}
+$theme_font_body = {{ font_body }}

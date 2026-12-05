@@ -9,6 +9,8 @@ Column {
     property color textColor
     property color mutedColor
     property string fontFamily
+    property string headingFontFamily: fontFamily
+    property string clockFontFamily: headingFontFamily
 
     property date currentDate: new Date()
 
@@ -22,7 +24,7 @@ Column {
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         text: Qt.formatDateTime(root.currentDate, root.timeFormat)
-        font.family: root.fontFamily
+        font.family: root.clockFontFamily
         font.pixelSize: 64
         font.bold: true
         color: root.textColor

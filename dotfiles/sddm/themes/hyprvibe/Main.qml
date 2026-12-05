@@ -21,6 +21,9 @@ Rectangle {
     readonly property color errorColor: config.errorColor
     readonly property color borderColor: config.borderColor
     readonly property string fontFamily: config.fontFamily
+    readonly property string headingFontFamily: config.headingFontFamily || config.fontFamily
+    readonly property string clockFontFamily: config.clockFontFamily || config.headingFontFamily || config.fontFamily
+    readonly property string iconFontFamily: config.iconFontFamily || "JetBrainsMono Nerd Font"
 
     property bool loginFailed: false
 
@@ -116,6 +119,8 @@ Rectangle {
                 textColor: root.textColor
                 mutedColor: root.mutedColor
                 fontFamily: root.fontFamily
+                headingFontFamily: root.headingFontFamily
+                clockFontFamily: root.clockFontFamily
             }
 
             // User & Session Selectors (side by side, perfectly aligned to password box width)
@@ -135,6 +140,7 @@ Rectangle {
                     mutedColor: root.mutedColor
                     borderColor: root.borderColor
                     fontFamily: root.fontFamily
+                    iconFontFamily: root.iconFontFamily
                 }
 
                 Components.SessionSelect {
@@ -147,6 +153,7 @@ Rectangle {
                     mutedColor: root.mutedColor
                     borderColor: root.borderColor
                     fontFamily: root.fontFamily
+                    iconFontFamily: root.iconFontFamily
                 }
             }
 
@@ -183,7 +190,7 @@ Rectangle {
                         anchors.leftMargin: 18
                         anchors.verticalCenter: parent.verticalCenter
                         text: ""
-                        font.family: root.fontFamily
+                        font.family: root.iconFontFamily
                         font.pixelSize: 20
                         color: lockArea.containsMouse ? root.textColor : root.mutedColor
 
@@ -237,7 +244,7 @@ Rectangle {
                             Text {
                                 anchors.centerIn: parent
                                 text: inputContainer.showPassword ? "󰈈" : "󰈉"
-                                font.family: root.fontFamily
+                                font.family: root.iconFontFamily
                                 font.pixelSize: 20
                                 color: eyeArea.containsMouse ? root.textColor : root.mutedColor
                             }
@@ -260,7 +267,7 @@ Rectangle {
                             Text {
                                 anchors.centerIn: parent
                                 text: "󰁔"
-                                font.family: root.fontFamily
+                                font.family: root.iconFontFamily
                                 font.pixelSize: 20
                                 color: submitArea.containsMouse ? root.textColor : root.mutedColor
                             }

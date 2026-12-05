@@ -74,7 +74,19 @@ refill_deck() {
   fi
 }
 
+is_fullscreen_active() {
+  if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    hyprctl activeworkspace -j 2>/dev/null | jq -e '.hasfullscreen == true' >/dev/null 2>&1 && return 0
+  fi
+  return 1
+}
+
 change_wallpaper() {
+  local force="${1:-0}"
+  if [[ "$force" != "1" ]] && is_fullscreen_active; then
+    return
+  fi
+
   if [[ ! -d "$WALL_DIR" ]]; then
     return
   fi
@@ -140,8 +152,9 @@ trap 'on_usr1' SIGUSR1
 ensure_daemon
 
 while true; do
+  _force_reload="$RELOAD_REQUESTED"
   RELOAD_REQUESTED=0
-  change_wallpaper
+  change_wallpaper "$_force_reload"
   if (( RELOAD_REQUESTED == 1 )); then
     continue
   fi

@@ -51,7 +51,11 @@ scale-with-font = true
 
 [font]
 base-size = 14
-family = "JetBrainsMono Nerd Font"
+family = "{{ font_body }}"
+heading-family = "{{ font_heading }}"
+body-family = "{{ font_body }}"
+mono-family = "{{ font_mono }}"
+clock-family = "{{ font_clock }}"
 
 [popups]
 background       = "{{ background }}"

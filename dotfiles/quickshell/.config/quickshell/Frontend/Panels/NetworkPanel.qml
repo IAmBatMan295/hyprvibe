@@ -11,6 +11,7 @@ import qs.Frontend.Ui
 PanelShell {
   id: root
   moduleName: "hyprvibe.network"
+  panelItem: panelLoader.item
 
   readonly property real barEdgeInset: button.barEdgeInset
 
@@ -200,7 +201,10 @@ PanelShell {
   onPasswordSsidChanged: {
     if (passwordSsid === "" && opened) {
       passwordText = ""
-      Qt.callLater(function() { if (keyCatcher) keyCatcher.forceActiveFocus() })
+      Qt.callLater(function() {
+        var k = root.panelItem ? root.panelItem.keyCatcher : null
+        if (k) k.forceActiveFocus()
+      })
     }
   }
 
@@ -247,15 +251,23 @@ PanelShell {
     }
   }
 
-  KeyboardPanel {
-    id: panel
-    anchorItem: button
-    owner: root
-    bar: root.bar
-    open: root.opened
-    focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(390))
-    contentHeight: panel.fittedContentHeight(column.implicitHeight, panel.maxPanelContentHeight)
+  Loader {
+    id: panelLoader
+    active: root.panelLoadedActive
+    asynchronous: false
+    onLoaded: root.attachPanelLoader(panelLoader)
+
+    sourceComponent: Component {
+      KeyboardPanel {
+        id: panel
+        property alias keyCatcher: keyCatcher
+        anchorItem: button
+        owner: root
+        bar: root.bar
+        open: root.opened
+        focusTarget: keyCatcher
+        contentWidth: panel.fittedContentWidth(Style.space(390))
+        contentHeight: panel.fittedContentHeight(column.implicitHeight, panel.maxPanelContentHeight)
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -427,7 +439,6 @@ PanelShell {
                 id: bandHeader
                 text: NetworkService.bandSectionTitle
                 foreground: PanelStyle.foreground
-                fontFamily: PanelStyle.fontFamily
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
               }
@@ -442,7 +453,6 @@ PanelShell {
                   id: bandAutoLabel
                   text: "AUTO"
                   foreground: PanelStyle.foreground
-                  fontFamily: PanelStyle.fontFamily
                   anchors.verticalCenter: parent.verticalCenter
                 }
 
@@ -532,6 +542,14 @@ PanelShell {
             policy: networkList.contentHeight > networkList.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
           }
 
+          SmoothWheelScroller {
+            parent: networkList
+            z: 5
+            target: networkList
+            scrollBar: networkScroll
+            wheelStepPx: Style.space(48)
+          }
+
           model: root.filteredWifiNetworks
           currentIndex: root.selectedIndex
           onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
@@ -552,7 +570,6 @@ PanelShell {
                 visible: sectionTitle !== ""
                 text: sectionTitle
                 foreground: PanelStyle.foreground
-                fontFamily: PanelStyle.fontFamily
               }
 
               NetworkRow {
@@ -576,6 +593,8 @@ PanelShell {
           font.family: PanelStyle.fontFamily
           font.pixelSize: PanelStyle.smallSize
         }
+      }
+    }
       }
     }
   }
@@ -705,7 +724,7 @@ PanelShell {
         textFormat: Text.PlainText
         text: GlitchBus.panelGlyph(row.net ? NetworkService.wifiIconFor(row.net.signal) : "")
         color: row.statusColor
-        font.family: PanelStyle.fontFamily
+        font.family: PanelStyle.iconFontFamily
         font.pixelSize: PanelStyle.titleSize
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
@@ -722,7 +741,7 @@ PanelShell {
           anchors.verticalCenter: parent.verticalCenter
           text: "󰌾"
           color: row.hasCursor ? ThemeStore.accent : PanelStyle.mutedText
-          font.family: PanelStyle.fontFamily
+          font.family: PanelStyle.iconFontFamily
           font.pixelSize: PanelStyle.subtitleSize
         }
 

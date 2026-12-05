@@ -1,0 +1,11 @@
+module qs.Frontend.Settings.Sections
+
+ThemeScopeNotice 1.0 ThemeScopeNotice.qml
+GlobalThemeSection 1.0 GlobalThemeSection.qml
+GlobalDisplaySection 1.0 GlobalDisplaySection.qml
+GlobalBarSection 1.0 GlobalBarSection.qml
+GlobalLauncherSection 1.0 GlobalLauncherSection.qml
+ThemeFontsSection 1.0 ThemeFontsSection.qml
+ThemeSurfacesSection 1.0 ThemeSurfacesSection.qml
+ThemeHyprlandSection 1.0 ThemeHyprlandSection.qml
+PendingSection 1.0 PendingSection.qml
