@@ -108,12 +108,21 @@ Item {
     cursorShape: Qt.PointingHandCursor
     acceptedButtons: Qt.LeftButton | Qt.RightButton
 
+    function snapValue(raw) {
+      var stepSize = root.step > 0 ? root.step : (root.integer ? 1 : 0)
+      var val = stepSize > 0
+        ? root.minimum + Math.round((raw - root.minimum) / stepSize) * stepSize
+        : raw
+      if (root.integer) val = Math.round(val)
+      else val = Math.round(val * 10000) / 10000
+      return Math.max(root.minimum, Math.min(root.maximum, val))
+    }
+
     function valueFromX(x) {
       if (track.width <= 0) return root.minimum
       var clamped = Math.max(0, Math.min(track.width, x))
       var raw = root.minimum + (clamped / track.width) * root.range
-      if (root.integer) raw = Math.round(raw)
-      return Math.max(root.minimum, Math.min(root.maximum, raw))
+      return snapValue(raw)
     }
 
     onPressed: function(mouse) {
@@ -129,6 +138,7 @@ Item {
     onPositionChanged: function(mouse) {
       if (!root.dragging) return
       var next = valueFromX(mouse.x)
+      if (Math.abs(next - root.liveValue) <= 1e-6) return
       root.liveValue = next
       root.moved(next)
     }

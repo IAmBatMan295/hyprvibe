@@ -3,8 +3,8 @@ import QtQuick.Shapes
 import qs.Backend.Config
 
 // Micro Arc Reactor circular gauge for CPU speed & load.
-// Pure GPU vector Shape arcs with 15 FPS stepped spin when active,
-// zero idle wakeups when suspended (fullscreen/gaming/hidden).
+// Uses QtQuick.Shapes CurveRenderer for crisp subpixel HiDPI antialiasing
+// with 15 FPS stepped spin when active and zero idle wakeups when suspended.
 Item {
   id: root
 
@@ -12,18 +12,18 @@ Item {
   property real speedRatio: 0.0
   property bool suspended: false
   property bool animate: Style.effects.animations
-  property int size: Math.max(14, Style.space(18))
+  property int size: Math.max(16, Style.space(19))
 
   property color normalColor: ThemeStore.bar.text
   property color urgentColor: ThemeStore.bar.active
   property color reticleColor: ThemeStore.muted
-  property color trackColor: Qt.rgba(ThemeStore.muted.r, ThemeStore.muted.g, ThemeStore.muted.b, 0.18)
+  property color trackColor: Qt.rgba(ThemeStore.muted.r, ThemeStore.muted.g, ThemeStore.muted.b, 0.22)
 
   readonly property real clampedRatio: Math.max(0, Math.min(1, ratio))
   readonly property color activeColor: Style.loadStateColor(clampedRatio, normalColor, urgentColor)
   // Quantize speedRatio into 5 gears cleanly
   readonly property int _speedGear: Math.max(0, Math.min(4, Math.round(Math.max(0, Math.min(1, speedRatio)) * 4)))
-  readonly property int spinDurationMs: 6400 - _speedGear * 900
+  readonly property int spinDurationMs: 8600 - _speedGear * 1200
   readonly property bool spinActive: visible && animate && !suspended
 
   property real animatedRatio: clampedRatio
@@ -39,13 +39,25 @@ Item {
   implicitWidth: size
   implicitHeight: size
 
+  component DashArc: PathAngleArc {
+    property int idx: 0
+    centerX: reticleShape.cx
+    centerY: reticleShape.cy
+    radiusX: reticleShape.rad
+    radiusY: reticleShape.rad
+    startAngle: idx * 45.0
+    sweepAngle: 35.0
+    moveToStart: true
+  }
+
   Shape {
     id: reticleShape
     anchors.fill: parent
+    preferredRendererType: Shape.CurveRenderer
     readonly property real cx: width / 2
     readonly property real cy: height / 2
-    readonly property real rad: Math.max(2, Math.min(cx, cy) - 1.5)
-    readonly property real strokeW: Math.max(1.1, width * 0.068)
+    readonly property real rad: Math.max(2, Math.min(cx, cy) - 1.25)
+    readonly property real strokeW: Math.max(1.2, width * 0.072)
 
     Timer {
       interval: 66
@@ -58,35 +70,26 @@ Item {
       fillColor: "transparent"
       strokeColor: root.reticleColor
       strokeWidth: reticleShape.strokeW
-      capStyle: ShapePath.RoundCap
+      capStyle: ShapePath.FlatCap
 
-      PathAngleArc {
-        centerX: reticleShape.cx
-        centerY: reticleShape.cy
-        radiusX: reticleShape.rad
-        radiusY: reticleShape.rad
-        startAngle: -23
-        sweepAngle: 140
-      }
-
-      PathAngleArc {
-        centerX: reticleShape.cx
-        centerY: reticleShape.cy
-        radiusX: reticleShape.rad
-        radiusY: reticleShape.rad
-        startAngle: 163
-        sweepAngle: 125
-        moveToStart: true
-      }
+      DashArc { idx: 0 }
+      DashArc { idx: 1 }
+      DashArc { idx: 2 }
+      DashArc { idx: 3 }
+      DashArc { idx: 4 }
+      DashArc { idx: 5 }
+      DashArc { idx: 6 }
+      DashArc { idx: 7 }
     }
   }
 
   Shape {
     id: arcShape
     anchors.fill: parent
+    preferredRendererType: Shape.CurveRenderer
     readonly property real cx: width / 2
     readonly property real cy: height / 2
-    readonly property real rad: Math.max(2, Math.min(cx, cy) * 0.56)
+    readonly property real rad: Math.max(2, Math.min(cx, cy) * 0.54)
     readonly property real strokeW: Math.max(1.8, width * 0.13)
 
     ShapePath {
@@ -109,7 +112,7 @@ Item {
       fillColor: "transparent"
       strokeColor: root.animatedRatio > 0.005 ? root.activeColor : "transparent"
       strokeWidth: arcShape.strokeW
-      capStyle: ShapePath.RoundCap
+      capStyle: ShapePath.FlatCap
 
       PathAngleArc {
         centerX: arcShape.cx

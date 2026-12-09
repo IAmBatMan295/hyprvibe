@@ -44,6 +44,20 @@ int main(int argc, char** argv) {
   assert(std::abs(c1.value("minGhz").toDouble() - 0.8) < 0.01);
   assert(std::abs(c1.value("maxGhz").toDouble() - 4.8) < 0.01);
 
+  // Asymmetric boost: 1 core boosting at 5.0 GHz + 3 parked at 0.6 GHz -> avg curGhz=1.7 (Task Manager style), peakGhz=5.0
+  writeText(root + "/sys_asym/policy0/scaling_cur_freq", "5000000\n");
+  for (int p = 1; p < 4; ++p) {
+    writeText(root + QString("/sys_asym/policy%1/scaling_cur_freq").arg(p), "600000\n");
+  }
+  for (int p = 0; p < 4; ++p) {
+    writeText(root + QString("/sys_asym/policy%1/cpuinfo_min_freq").arg(p), "600000\n");
+    writeText(root + QString("/sys_asym/policy%1/cpuinfo_max_freq").arg(p), "5000000\n");
+  }
+  const QVariantMap cAsym = core.sampleCpu(root + "/proc", root + "/sys_asym");
+  assert(cAsym.value("valid").toBool());
+  assert(std::abs(cAsym.value("curGhz").toDouble() - 1.7) < 0.01);
+  assert(std::abs(cAsym.value("peakGhz").toDouble() - 5.0) < 0.01);
+
   writeText(root + "/proc/stat", "cpu  1400 0 300 9300 0 0 0 0 0 0\n");
   const QVariantMap c2 = core.sampleCpu(root + "/proc", root + "/sys");
   assert(c2.value("hasUsage").toBool());

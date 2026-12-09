@@ -39,11 +39,26 @@ Column {
     onMovedValue: function(v) { SettingsService.setDraftGlobalOverride("ui.scale", Number(v.toFixed(2))) }
   }
 
+  SettingToggle {
+    label: "Auto display scale"
+    hint: "Use per-monitor hardware DPI scaling from monitors.lua (" + Number(SettingsService.detectedMonitorScale || 1.0).toFixed(2) + "x active)"
+    checked: !(Number(SettingsService.draftHyprGlobal.monitor_scale) > 0)
+    onToggledValue: function(autoOn) {
+      if (autoOn) {
+        SettingsService.setDraftHyprGlobalField("monitor_scale", 0)
+      } else {
+        var cur = Number(SettingsService.detectedMonitorScale || 1.0)
+        var snapped = Math.round(Math.max(0.75, Math.min(2.50, cur)) / 0.05) * 0.05
+        SettingsService.setDraftHyprGlobalField("monitor_scale", Number(snapped.toFixed(2)))
+      }
+    }
+  }
+
   SettingSlider {
     label: "Display scale"
-    hint: "Compositor scale across all apps & Quickshell (" + (Number(SettingsService.draftHyprGlobal.monitor_scale) > 0
-      ? "custom override; Reset restores hardware default"
-      : ("hardware default " + Number(SettingsService.detectedMonitorScale || 1.0).toFixed(2) + "x")) + ")"
+    hint: "Compositor scale override across all displays in 0.05x steps (" + (Number(SettingsService.draftHyprGlobal.monitor_scale) > 0
+      ? "custom override active"
+      : ("auto " + Number(SettingsService.detectedMonitorScale || 1.0).toFixed(2) + "x")) + ")"
     value: Number(SettingsService.draftHyprGlobal.monitor_scale) > 0
       ? Number(SettingsService.draftHyprGlobal.monitor_scale)
       : Number(SettingsService.detectedMonitorScale || 1.0)

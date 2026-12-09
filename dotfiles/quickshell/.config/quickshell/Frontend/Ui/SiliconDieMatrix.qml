@@ -2,7 +2,7 @@ import QtQuick
 import qs.Backend.Config
 
 // 2x4 silicon die matrix visualizing normalized RAM capacity usage (0..1).
-// Event-driven Grid of 8 crisp cells: zero timers, zero Canvas, 0% idle CPU.
+// Event-driven Grid of 8 crisp cells with proportional frontier charge: zero timers, 0% idle CPU.
 Grid {
   id: root
 
@@ -25,11 +25,16 @@ Grid {
 
     Rectangle {
       required property int index
-      readonly property bool lit: root.clampedRatio >= ((index + 0.5) / root.cellCount)
+      readonly property real cellFill: Math.max(0, Math.min(1, root.clampedRatio * root.cellCount - index))
       width: root.cellSize
       height: root.cellSize
       radius: 1
-      color: lit ? root.activeColor : root.inactiveColor
+      color: Qt.rgba(
+        root.inactiveColor.r + (root.activeColor.r - root.inactiveColor.r) * cellFill,
+        root.inactiveColor.g + (root.activeColor.g - root.inactiveColor.g) * cellFill,
+        root.inactiveColor.b + (root.activeColor.b - root.inactiveColor.b) * cellFill,
+        root.inactiveColor.a + (root.activeColor.a - root.inactiveColor.a) * cellFill
+      )
 
       Behavior on color {
         enabled: root.animate && root.visible

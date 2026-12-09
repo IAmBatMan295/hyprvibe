@@ -20,6 +20,7 @@ hl.window_rule({
 
 hl.window_rule({
 	match = { class = "^(steam_app_.*|gamescope|heroic|lutris|wine.*|.*\\.exe)$" },
+	-- Request async tearing (no VSync wait) for lowest game latency when driver/display supports it
 	immediate = true,
 	no_blur = true,
 	no_shadow = true,

@@ -99,7 +99,9 @@ QtObject {
       if (event.name === "fullscreen" || event.name === "fullscreenv2"
           || event.name === "workspace" || event.name === "workspacev2"
           || event.name === "focusedmon" || event.name === "activewindow"
-          || event.name === "closewindow") {
+          || event.name === "activewindowv2" || event.name === "movewindow"
+          || event.name === "movewindowv2" || event.name === "closewindow"
+          || event.name === "destroywindow") {
         Hyprland.refreshWorkspaces()
         Hyprland.refreshMonitors()
       }

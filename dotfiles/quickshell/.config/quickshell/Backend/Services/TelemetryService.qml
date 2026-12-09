@@ -119,15 +119,10 @@ QtObject {
   property string cpuFrequency: "— GHz"
   property string cpuUsage: "0%"
   property real cpuGhz: 0.0
+  property real cpuPeakGhz: 0.0
   property real cpuMinGhz: 0.0
   property real cpuMaxGhz: 0.0
-  readonly property real cpuSpeedRatio: {
-    if (cpuMaxGhz <= 0) return 0
-    if (cpuMinGhz > 0 && cpuMaxGhz > cpuMinGhz + 0.05) {
-      return Math.max(0, Math.min(1, (cpuGhz - cpuMinGhz) / (cpuMaxGhz - cpuMinGhz)))
-    }
-    return Math.max(0, Math.min(1, cpuGhz / cpuMaxGhz))
-  }
+  readonly property real cpuSpeedRatio: cpuMaxGhz > 0 ? Math.max(0, Math.min(1, cpuGhz / cpuMaxGhz)) : 0
   property real cpuUsageRatio: 0.0
 
   function pollCpu() {
@@ -139,10 +134,12 @@ QtObject {
       root.cpuFrequency = s.frequency || (curVal.toFixed(1) + " GHz")
       if (root.cpuMaxGhz < curVal) root.cpuMaxGhz = curVal
     }
+    var peakVal = Number(s.peakGhz)
+    if (isFinite(peakVal) && peakVal > 0) root.cpuPeakGhz = peakVal
     var minVal = Number(s.minGhz)
     if (isFinite(minVal) && minVal > 0) root.cpuMinGhz = minVal
     var maxVal = Number(s.maxGhz)
-    if (isFinite(maxVal) && maxVal > 0) root.cpuMaxGhz = maxVal
+    if (isFinite(maxVal) && maxVal > 0) root.cpuMaxGhz = Math.max(maxVal, root.cpuGhz)
     if (s.hasUsage) {
       root.cpuUsageRatio = Number(s.usageRatio) || 0
       root.cpuUsage = s.usage || "0%"

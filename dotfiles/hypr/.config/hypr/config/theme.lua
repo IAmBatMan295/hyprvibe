@@ -42,7 +42,7 @@ hl.config({
 		mouse_move_enables_dpms = true,
 	},
 	render = {
-		direct_scanout = 1,
+		direct_scanout = 0,
 		cm_auto_hdr = 0,
 	},
 	xwayland = { force_zero_scaling = true },
@@ -86,7 +86,7 @@ if not f then
 
 	-- Try resolving hyprvibe-theme binary via symlink or standard paths
 	local repo_bin = ""
-	local p = io.popen("readlink -f \"$HOME/.config/hypr/config/theme.lua\" 2>/dev/null", "r")
+	local p = io.popen('readlink -f "$HOME/.config/hypr/config/theme.lua" 2>/dev/null', "r")
 	if p then
 		local real_path = p:read("*l") or ""
 		p:close()
@@ -104,7 +104,10 @@ if not f then
 
 	for _, bin in ipairs(candidates) do
 		if bin and bin ~= "" then
-			local check = (bin:sub(1, 1) == "/" and string.format("test -x %q", bin) or string.format("command -v %q >/dev/null 2>&1", bin))
+			local check = (
+				bin:sub(1, 1) == "/" and string.format("test -x %q", bin)
+				or string.format("command -v %q >/dev/null 2>&1", bin)
+			)
 			if run_ok(check) then
 				run_ok(string.format("%q set monochrome >/dev/null 2>&1", bin))
 				break

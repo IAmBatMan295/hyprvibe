@@ -35,7 +35,7 @@ BarWidget {
     bar: root.bar
     fontFamily: root.bar ? root.bar.monoFontFamily : BarStyle.monoFontFamily
     text: root.cpuFrequency
-    tooltipText: "Usage: " + root.cpuUsage
+    tooltipText: "Usage: " + root.cpuUsage + (TelemetryService.cpuPeakGhz > 0 ? ("  •  Peak: " + TelemetryService.cpuPeakGhz.toFixed(1) + " GHz") : "")
     fontBold: false
     fontSize: BarStyle.fontSize
     horizontalMargin: 8

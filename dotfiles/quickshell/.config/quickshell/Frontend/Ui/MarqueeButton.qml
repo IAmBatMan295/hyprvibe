@@ -41,6 +41,7 @@ Item {
   property double _lastAnimMs: 0
   property double _lastFallbackMs: 0
   property bool _stallFallbackActive: false
+  property int _healthyFrameStreak: 0
 
   signal pressed(int button)
   signal singleClicked()
@@ -86,7 +87,7 @@ Item {
     root._lastAnimMs = Date.now()
     root._lastFallbackMs = root._lastAnimMs
     root._stallFallbackActive = false
-    marqueeTrack.x = 0
+    root._healthyFrameStreak = 0
   }
 
   function _advanceBySeconds(dtSec) {
@@ -94,29 +95,41 @@ Item {
     if (span <= 0) return
     var speed = Math.max(10, root.marqueeSpeed)
     root._scrollOffset = (root._scrollOffset + speed * dtSec) % span
-    marqueeTrack.x = -root._scrollOffset
   }
 
   function _recordFrameTick(frameTime) {
     if (!root.shouldScroll || marqueeAnim.paused) return
     var dt = Number(frameTime)
     if (!isFinite(dt) || dt <= 0) return
-    root._lastAnimMs = Date.now()
-    root._stallFallbackActive = false
+    var now = Date.now()
+    var gapMs = root._lastAnimMs > 0 ? (now - root._lastAnimMs) : 999
+    root._lastAnimMs = now
+    if (root._stallFallbackActive) {
+      // Require 4 consecutive native ticks before leaving fallback to prevent 60Hz<->120Hz ping-pong
+      root._healthyFrameStreak = (gapMs >= 0 && gapMs <= 60) ? (root._healthyFrameStreak + 1) : 1
+      if (root._healthyFrameStreak >= 4) {
+        root._stallFallbackActive = false
+        root._healthyFrameStreak = 0
+        root._advanceBySeconds(Math.min(0.1, dt))
+      }
+      return
+    }
     root._advanceBySeconds(Math.min(0.1, dt))
   }
 
   function _recoverIfStalled() {
     if (!root.shouldScroll || marqueeAnim.paused) {
       root._stallFallbackActive = false
+      root._healthyFrameStreak = 0
       return
     }
     var now = Date.now()
     if (root._lastAnimMs <= 0) { root._lastAnimMs = now; return }
     var elapsedMs = now - root._lastAnimMs
-    if (elapsedMs < 140) return
+    if (elapsedMs < 200) return
     if (!root._stallFallbackActive) {
       root._stallFallbackActive = true
+      root._healthyFrameStreak = 0
       root._lastFallbackMs = now
       root._advanceBySeconds(Math.min(0.25, elapsedMs / 1000.0))
     }
@@ -127,7 +140,7 @@ Item {
     var now = Date.now()
     var prev = root._lastFallbackMs > 0 ? root._lastFallbackMs : now
     root._lastFallbackMs = now
-    var dt = Math.min(0.1, Math.max(0.004, (now - prev) / 1000.0))
+    var dt = Math.min(0.1, Math.max(0.002, (now - prev) / 1000.0))
     root._advanceBySeconds(dt)
   }
 
@@ -176,7 +189,10 @@ Item {
     : root.text
   readonly property bool needsScroll: text !== "" && viewportWidth > 0 && textWidth > viewportWidth
   readonly property bool shouldScroll: root.visible && root.needsScroll && !root.suspended
-  onShouldScrollChanged: if (shouldScroll) _lastAnimMs = Date.now()
+  onShouldScrollChanged: if (shouldScroll) {
+    _lastAnimMs = Date.now()
+    _healthyFrameStreak = 0
+  }
   readonly property real wrapSpan: Math.max(1, root.textWidth + root.scaledMarqueeGap)
   // Distance from widget outer edge to the clipped marquee wrap viewport;
   // Bar.qml subtracts this from Style.gapsOut to keep widget margins symmetric
@@ -254,6 +270,7 @@ Item {
     Item {
       id: marqueeTrack
       visible: root.needsScroll
+      x: root.needsScroll ? -root._scrollOffset : 0
       y: 0
       height: viewport.height
       width: root.textWidth * 2 + root.scaledMarqueeGap
@@ -269,6 +286,7 @@ Item {
       }
     }
 
+    // Native display-refresh driver (vsync-locked to 120Hz/60Hz) with zero beat judder
     FrameAnimation {
       id: marqueeAnim
       running: root.shouldScroll
@@ -277,8 +295,10 @@ Item {
         if (!paused && running) {
           root._lastAnimMs = Date.now()
           root._lastFallbackMs = root._lastAnimMs
+          root._healthyFrameStreak = 0
         } else {
           root._stallFallbackActive = false
+          root._healthyFrameStreak = 0
         }
       }
       onRunningChanged: {
@@ -287,23 +307,25 @@ Item {
           root._lastAnimMs = Date.now()
           root._lastFallbackMs = root._lastAnimMs
           root._stallFallbackActive = false
+          root._healthyFrameStreak = 0
         }
       }
       onTriggered: root._recordFrameTick(frameTime)
     }
 
+    // Lightweight 4Hz stall monitor: dormant in fallback/idle/paused/suspended states
     Timer {
       id: marqueeWatchdog
-      interval: 160
+      interval: 250
       repeat: true
       running: marqueeAnim.running && !marqueeAnim.paused && !root._stallFallbackActive
       onTriggered: root._recoverIfStalled()
     }
 
-    // Smooth ~60fps wall-clock fallback active only when Wayland FrameAnimation stops ticking
+    // ~120Hz wall-clock fallback active only when Wayland frame callbacks stall
     Timer {
       id: stallFallbackTimer
-      interval: 16
+      interval: 8
       repeat: true
       running: marqueeAnim.running && !marqueeAnim.paused && root._stallFallbackActive
       onTriggered: root._stepFallback()

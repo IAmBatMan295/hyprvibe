@@ -328,11 +328,14 @@ QVariantMap SystemCore::sampleCpu(const QString& procRoot, const QString& sysCpu
   }
 
   double curSumGhz = 0.0;
+  double peakGhz = 0.0;
   int curCount = 0;
   for (const QString& curPath : std::as_const(m_cpuCurFreqPaths)) {
     double khz = 0.0;
     if (readDoubleFile(curPath, khz) && khz > 0.0) {
-      curSumGhz += khz / 1000000.0;
+      const double ghz = khz / 1000000.0;
+      curSumGhz += ghz;
+      if (ghz > peakGhz) peakGhz = ghz;
       curCount++;
     }
   }
@@ -343,11 +346,13 @@ QVariantMap SystemCore::sampleCpu(const QString& procRoot, const QString& sysCpu
   const double minGhz = m_cachedMinGhz;
   const double maxGhz = m_cachedMaxGhz;
 
-  double curGhz = curCount > 0 ? (curSumGhz / curCount) : 0.0;
+  double avgGhz = curCount > 0 ? (curSumGhz / curCount) : 0.0;
+  double curGhz = avgGhz;
   if (curGhz <= 0.0) {
     QByteArray infoRaw;
     if (readSmallFile(pRoot + QStringLiteral("/cpuinfo"), infoRaw)) {
       double mhzSum = 0.0;
+      double mhzPeak = 0.0;
       int mhzCount = 0;
       qsizetype pos = 0;
       while (pos < infoRaw.size()) {
@@ -362,10 +367,14 @@ QVariantMap SystemCore::sampleCpu(const QString& procRoot, const QString& sysCpu
         const double mhz = line.sliced(colon + 1).trimmed().toDouble(&ok);
         if (ok && mhz > 0.0) {
           mhzSum += mhz;
+          if (mhz > mhzPeak) mhzPeak = mhz;
           mhzCount++;
         }
       }
-      if (mhzCount > 0) curGhz = (mhzSum / mhzCount) / 1000.0;
+      if (mhzCount > 0) {
+        curGhz = (mhzSum / mhzCount) / 1000.0;
+        peakGhz = mhzPeak / 1000.0;
+      }
     }
   }
 
@@ -412,6 +421,7 @@ QVariantMap SystemCore::sampleCpu(const QString& procRoot, const QString& sysCpu
   QVariantMap res;
   res.insert(QStringLiteral("valid"), curGhz > 0.0 || usageRatio >= 0.0);
   res.insert(QStringLiteral("curGhz"), curGhz);
+  res.insert(QStringLiteral("peakGhz"), peakGhz);
   res.insert(QStringLiteral("minGhz"), minGhz);
   res.insert(QStringLiteral("maxGhz"), maxGhz);
   res.insert(QStringLiteral("frequency"), curGhz > 0.0 ? (QString::number(curGhz, 'f', 1) + QStringLiteral(" GHz")) : QStringLiteral("— GHz"));

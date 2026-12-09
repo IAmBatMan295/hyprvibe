@@ -23,8 +23,30 @@ USER_THEMES_DIR="${USER_THEMES_DIR:-${HOME}/.config/hyprvibe/themes}"
 THEME_OVERRIDES_DIR="${HYPRVIBE_THEME_OVERRIDES_DIR:-${USER_HOME:-$HOME}/.config/hyprvibe/theme-overrides}"
 TEMPLATES_DIR="${TEMPLATES_DIR:-${ROOT_DIR}/templates/themed}"
 STATE_DIR="${STATE_DIR:-${HOME}/.local/state/hyprvibe/current}"
-SDDM_THEME_DIR="${SDDM_THEME_DIR:-/usr/share/sddm/themes/hyprvibe}"
-REPO_SDDM_DIR="${REPO_SDDM_DIR:-${ROOT_DIR}/dotfiles/sddm/themes/hyprvibe}"
+
+# Guard real SDDM/dconf state when tests or scripts run with an isolated sandbox HOME.
+REAL_USER_HOME=""
+if command -v getent >/dev/null 2>&1; then
+    REAL_USER_HOME="$(getent passwd "${UID}" 2>/dev/null | cut -d: -f6 || true)"
+fi
+IS_SANDBOX_HOME=0
+if [[ -n "$REAL_USER_HOME" && "${HOME%/}" != "${REAL_USER_HOME%/}" ]]; then
+    IS_SANDBOX_HOME=1
+fi
+if [[ -z "${SDDM_THEME_DIR+x}" ]]; then
+    if (( IS_SANDBOX_HOME == 1 )); then
+        SDDM_THEME_DIR=""
+    else
+        SDDM_THEME_DIR="/usr/share/sddm/themes/hyprvibe"
+    fi
+fi
+if [[ -z "${REPO_SDDM_DIR+x}" ]]; then
+    if (( IS_SANDBOX_HOME == 1 )); then
+        REPO_SDDM_DIR=""
+    else
+        REPO_SDDM_DIR="${ROOT_DIR}/dotfiles/sddm/themes/hyprvibe"
+    fi
+fi
 LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/hyprvibe-theme-${UID}.lock"
 
 usage() {
@@ -150,7 +172,7 @@ sync_sddm_target() {
     local sddm_heading_font="${10:-$sddm_font}"
     local sddm_icon_font="${11:-Symbols Nerd Font}"
     local sddm_clock_font="${12:-$sddm_heading_font}"
-    [[ -d "$target_root" ]] || return 0
+    [[ -n "$target_root" && -d "$target_root" ]] || return 0
 
     local bg_name="default-bg.jpg"
     local assets_dir="${target_root}/assets"
@@ -449,7 +471,18 @@ sync_gtk_appearance() {
     local switch_r=0
     (( r > 0 )) && switch_r=999
 
-    local gtk_app_css="window.background,
+    local safe_font="${font_family//\"/}"
+    local gtk_app_css="window,
+dialog,
+messagedialog,
+popover,
+menu,
+tooltip {
+    font-family: \"${safe_font}\", sans-serif;
+    font-size: ${pt_size}pt;
+}
+
+window.background,
 dialog.background,
 messagedialog.background {
     border-radius: ${win_r}px;
@@ -520,9 +553,62 @@ gtk-application-prefer-dark-theme=${gtk_dark_pref}
 "
     atomic_write_if_changed "${STATE_DIR}/gtkrc-2.0" "$gtkrc_body"
 
-    if command -v gsettings >/dev/null 2>&1 && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
-        gsettings set org.gnome.desktop.interface font-name "${font_family} ${pt_size}" 2>/dev/null || true
+    _run_gsettings_set "org.gnome.desktop.interface" "font-name" "${font_family} ${pt_size}"
+}
+
+_effective_dbus_addr() {
+    if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+        printf '%s\n' "$DBUS_SESSION_BUS_ADDRESS"
+        return 0
     fi
+    if (( IS_SANDBOX_HOME == 0 )); then
+        local bus_sock="${XDG_RUNTIME_DIR:-/run/user/${UID}}/bus"
+        if [[ -S "$bus_sock" ]]; then
+            printf 'unix:path=%s\n' "$bus_sock"
+            return 0
+        fi
+    fi
+    return 1
+}
+
+_run_gsettings_set() {
+    local schema="$1" key="$2" val="$3"
+    local gs_bin="" bus_addr=""
+    gs_bin="$(command -v gsettings 2>/dev/null || true)"
+    [[ -n "$gs_bin" ]] || return 0
+    bus_addr="$(_effective_dbus_addr || true)"
+    [[ -n "$bus_addr" ]] || return 0
+    if (( IS_SANDBOX_HOME == 1 )) && [[ "$gs_bin" == /usr/* ]]; then
+        GSETTINGS_BACKEND=memory DBUS_SESSION_BUS_ADDRESS="$bus_addr" "$gs_bin" set "$schema" "$key" "$val" 2>/dev/null || true
+    else
+        DBUS_SESSION_BUS_ADDRESS="$bus_addr" "$gs_bin" set "$schema" "$key" "$val" 2>/dev/null || true
+    fi
+}
+
+_sync_sddm_from_state() {
+    local bg_src="${1:-}"
+    local colors_file="${STATE_DIR}/colors.toml"
+    [[ -f "$colors_file" ]] || return 0
+    load_colors_file "$colors_file"
+
+    local sddm_accent sddm_bg_col sddm_fg_col sddm_muted sddm_error sddm_border
+    local sddm_font sddm_heading_font sddm_clock_font sddm_icon_font
+    sddm_accent="$(get_theme_color "accent" "#a1a0fa")"
+    sddm_bg_col="$(get_theme_color "background" "#1e1e2e")"
+    sddm_fg_col="$(get_theme_color "foreground" "#cdd6f4")"
+    sddm_muted="$(get_theme_color "muted" "#9795c4")"
+    sddm_error="$(get_theme_color "red" "#f38ba8")"
+    sddm_border="$(get_theme_color "selection" "#45475a")"
+    sddm_font="$(_resolve_effective_font_prop "roles" "body" "${THEME_COLORS[font_body]:-JetBrainsMono Nerd Font}")"
+    sddm_heading_font="$(_resolve_effective_font_prop "roles" "heading" "${THEME_COLORS[font_heading]:-$sddm_font}")"
+    sddm_clock_font="$(_resolve_effective_font_prop "roles" "clock" "${THEME_COLORS[font_clock]:-$sddm_heading_font}")"
+    sddm_icon_font="Symbols Nerd Font"
+    if command -v fc-list >/dev/null 2>&1 && ! fc-list : family 2>/dev/null | grep -qiF "Symbols Nerd Font"; then
+        sddm_icon_font="JetBrainsMono Nerd Font"
+    fi
+
+    sync_sddm_target "$REPO_SDDM_DIR" "$bg_src" "$sddm_accent" "$sddm_bg_col" "$sddm_fg_col" "$sddm_muted" "$sddm_error" "$sddm_border" "$sddm_font" "$sddm_heading_font" "$sddm_icon_font" "$sddm_clock_font"
+    sync_sddm_target "$SDDM_THEME_DIR" "$bg_src" "$sddm_accent" "$sddm_bg_col" "$sddm_fg_col" "$sddm_muted" "$sddm_error" "$sddm_border" "$sddm_font" "$sddm_heading_font" "$sddm_icon_font" "$sddm_clock_font"
 }
 
 cmd_sync_appearance() {
@@ -532,6 +618,7 @@ cmd_sync_appearance() {
     sync_dunst_corner_radius
     reload_dunst_daemon "$_DUNST_LAST_FONT" "${_DUNST_CFG_CHANGED:-0}"
     sync_gtk_appearance
+    _sync_sddm_from_state ""
     flock -u 9
 }
 
@@ -824,34 +911,18 @@ cmd_set() {
         fi
     fi
 
-    local sddm_accent sddm_bg_col sddm_fg_col sddm_muted sddm_error sddm_border sddm_font sddm_heading_font sddm_clock_font sddm_icon_font
-    sddm_accent="$(get_theme_color "accent" "#a1a0fa")"
-    sddm_bg_col="$(get_theme_color "background" "#1e1e2e")"
-    sddm_fg_col="$(get_theme_color "foreground" "#cdd6f4")"
-    sddm_muted="$(get_theme_color "muted" "#9795c4")"
-    sddm_error="$(get_theme_color "red" "#f38ba8")"
-    sddm_border="$(get_theme_color "selection" "#45475a")"
-    sddm_font="${THEME_COLORS[font_body]:-JetBrainsMono Nerd Font}"
-    sddm_heading_font="${THEME_COLORS[font_heading]:-$sddm_font}"
-    sddm_clock_font="${THEME_COLORS[font_clock]:-$sddm_heading_font}"
-    sddm_icon_font="Symbols Nerd Font"
-    if command -v fc-list >/dev/null 2>&1 && ! fc-list : family 2>/dev/null | grep -qiF "Symbols Nerd Font"; then
-        sddm_icon_font="JetBrainsMono Nerd Font"
-    fi
-
-    sync_sddm_target "$REPO_SDDM_DIR" "$sddm_bg" "$sddm_accent" "$sddm_bg_col" "$sddm_fg_col" "$sddm_muted" "$sddm_error" "$sddm_border" "$sddm_font" "$sddm_heading_font" "$sddm_icon_font" "$sddm_clock_font"
-    sync_sddm_target "$SDDM_THEME_DIR" "$sddm_bg" "$sddm_accent" "$sddm_bg_col" "$sddm_fg_col" "$sddm_muted" "$sddm_error" "$sddm_border" "$sddm_font" "$sddm_heading_font" "$sddm_icon_font" "$sddm_clock_font"
+    _sync_sddm_from_state "$sddm_bg"
 
     # GTK / GSettings retint (if desktop session active)
-    if command -v gsettings >/dev/null 2>&1 && [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+    if [[ -n "$(_effective_dbus_addr || true)" ]] && command -v gsettings >/dev/null 2>&1; then
         local mode
         mode="$(get_theme_color "mode" "dark")"
         if [[ "$mode" == "light" ]]; then
-            gsettings set org.gnome.desktop.interface color-scheme "prefer-light" 2>/dev/null || true
-            gsettings set org.gnome.desktop.interface gtk-theme "adw-gtk3" 2>/dev/null || true
+            _run_gsettings_set "org.gnome.desktop.interface" "color-scheme" "prefer-light"
+            _run_gsettings_set "org.gnome.desktop.interface" "gtk-theme" "adw-gtk3"
         else
-            gsettings set org.gnome.desktop.interface color-scheme "prefer-dark" 2>/dev/null || true
-            gsettings set org.gnome.desktop.interface gtk-theme "adw-gtk3-dark" 2>/dev/null || true
+            _run_gsettings_set "org.gnome.desktop.interface" "color-scheme" "prefer-dark"
+            _run_gsettings_set "org.gnome.desktop.interface" "gtk-theme" "adw-gtk3-dark"
         fi
 
         local icon_file="${target_dir}/icons.theme"
@@ -860,7 +931,7 @@ cmd_set() {
             icon_theme="$(<"$icon_file")"
             icon_theme="${icon_theme//[[:space:]]/}"
             if [[ -n "$icon_theme" ]]; then
-                gsettings set org.gnome.desktop.interface icon-theme "$icon_theme" 2>/dev/null || true
+                _run_gsettings_set "org.gnome.desktop.interface" "icon-theme" "$icon_theme"
             fi
         fi
     fi
