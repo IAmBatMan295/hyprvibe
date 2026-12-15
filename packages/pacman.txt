@@ -11,6 +11,7 @@ appstream
 appstream-qt
 arch-install-scripts
 argon2
+aria2
 atkmm
 attica
 aurorae
@@ -21,6 +22,7 @@ babl
 base
 base-devel
 bash-completion
+bat
 bind
 blas
 bluez
@@ -53,7 +55,6 @@ cantarell-fonts
 cblas
 cdparanoia
 chafa
-chromium
 chwd
 cinnamon-desktop
 cliphist
@@ -87,8 +88,10 @@ ethtool
 exempi
 exfatprogs
 exiv2
+eza
 f2fs-tools
 fcft
+fd
 ffmpegthumbnailer
 file-roller
 flatpak
@@ -99,6 +102,7 @@ fsarchiver
 fuse2
 fzf
 gamemode
+gamescope
 gd
 gdb
 gdb-common
@@ -107,6 +111,7 @@ ggml-vulkan
 ghostscript
 gimp
 git
+git-delta
 github-cli
 glances
 glib2-devel
@@ -115,6 +120,7 @@ gnome-disk-utility
 gnu-free-fonts
 gparted
 gpsd
+gpu-screen-recorder
 grim
 grub
 grub-hook
@@ -284,6 +290,7 @@ libplasma
 libqaccessibilityclient-qt6
 libqalculate
 libraw
+librewolf
 libsidplayfp
 libsigc++
 libsixel
@@ -322,6 +329,7 @@ mailcap
 mako
 man-db
 man-pages
+mangohud
 mariadb-libs
 mdadm
 media-player-info
@@ -377,8 +385,10 @@ openucx
 opusfile
 os-prober
 ostree
+otf-hermit-nerd
 otf-monaspace
 otf-monaspace-nerd
+otf-opendyslexic-nerd
 pacman-contrib
 pamixer
 pangomm
@@ -484,6 +494,7 @@ rust
 rust-analyzer
 rust-src
 s-nail
+satty
 sddm
 semver
 sg3_utils
@@ -523,11 +534,14 @@ tree-sitter-query
 tree-sitter-vim
 tree-sitter-vimdoc
 ttf-0xproto-nerd
+ttf-3270-nerd
 ttf-bitstream-vera
 ttf-dejavu
 ttf-hack
 ttf-hack-nerd
+ttf-heavydata-nerd
 ttf-ibmplex-mono-nerd
+ttf-inconsolata-nerd
 ttf-jetbrains-mono-nerd
 ttf-liberation
 ttf-martian-mono-nerd
@@ -536,8 +550,10 @@ ttf-nerd-fonts-symbols
 ttf-nerd-fonts-symbols-common
 ttf-noto-nerd
 ttf-opensans
+ttf-profont-nerd
 ttf-sharetech-mono-nerd
 ttf-space-mono-nerd
+ttf-terminus-nerd
 tumbler
 typst
 uchardet
@@ -564,7 +580,6 @@ vulkan-radeon
 vulkan-tools
 wavpack
 webkit2gtk-4.1
-wf-recorder
 wget
 which
 wireless_tools
@@ -596,6 +611,7 @@ xorg-xset
 xorg-xwayland
 xsel
 yay
+yt-dlp
 zip
 zoxide
 zsh

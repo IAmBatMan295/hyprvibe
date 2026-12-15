@@ -112,6 +112,11 @@ Item {
     cppModel.sortEnabled = r.sortEnabled
   }
 
+  function dismiss(): void {
+    if (cppModel.hasActiveIpc()) cppModel.replyIpc("CANCEL\n")
+    root.closeAndFree()
+  }
+
   function closeAndFree() {
     root.open = false
     root.viewBenchAutoAck = false
@@ -544,8 +549,7 @@ Item {
     }
 
     function close(): void {
-      if (cppModel.hasActiveIpc()) cppModel.replyIpc("CANCEL\n")
-      root.closeAndFree()
+      root.dismiss()
     }
   }
 

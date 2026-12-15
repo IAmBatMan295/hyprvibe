@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# HyprVibe Aria2 RPC launcher: generates a persistent per-machine token and binds XDG dirs cleanly.
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+CONF_FILE="${CONFIG_HOME}/aria2/aria2.conf"
+DOWNLOAD_DIR="${XDG_DOWNLOAD_DIR:-$HOME/Downloads}"
+SESSION_FILE="${STATE_HOME}/aria2/aria2.session"
+TOKEN_FILE="${STATE_HOME}/hyprvibe/aria2.token"
+
+mkdir -p "$DOWNLOAD_DIR" "$(dirname "$SESSION_FILE")" "$(dirname "$TOKEN_FILE")"
+touch "$SESSION_FILE"
+
+if [[ ! -s "$TOKEN_FILE" ]]; then
+    (
+        umask 077
+        if command -v openssl >/dev/null 2>&1; then
+            openssl rand -hex 16 > "$TOKEN_FILE"
+        else
+            head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$TOKEN_FILE"
+            printf '\n' >> "$TOKEN_FILE"
+        fi
+    )
+fi
+chmod 600 "$TOKEN_FILE"
+RPC_SECRET="$(tr -d '[:space:]' < "$TOKEN_FILE")"
+
+exec aria2c \
+    "--conf-path=${CONF_FILE}" \
+    "--dir=${DOWNLOAD_DIR}" \
+    "--input-file=${SESSION_FILE}" \
+    "--save-session=${SESSION_FILE}" \
+    "--rpc-secret=${RPC_SECRET}" \
+    "$@"

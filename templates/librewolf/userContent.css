@@ -1,0 +1,439 @@
+@import "hyprvibe-tokens.css";
+
+/* Scope overrides to internal pages so web sites preserve their own design */
+@-moz-document url-prefix("about:"), url-prefix("chrome:") {
+    /*
+     * Bind Nova Foundation, Brand, LibreWolf nova tweaks, AND Shadow-DOM host tokens directly
+     * on custom element hosts so outer styles beat internal :host rules cleanly.
+     */
+    :root,
+    :root.nova-tokens,
+    :root[lwt-newtab-brighttext],
+    :root:not([lwt-newtab]),
+    #preferences-root,
+    .felt-privacy-body,
+    .nova-tokens,
+    html,
+    body,
+    #mainPrefPane,
+    #mainPrefPane setting-pane,
+    #mainPrefPane setting-pane section setting-group moz-card,
+    moz-page-nav,
+    moz-page-nav-button,
+    moz-card,
+    moz-fieldset,
+    moz-box-group,
+    moz-box-item,
+    moz-box-button,
+    moz-button,
+    moz-toggle,
+    moz-checkbox,
+    moz-radio,
+    moz-input-search,
+    moz-select,
+    moz-visual-picker,
+    moz-visual-picker-item,
+    moz-message-bar,
+    panel-list,
+    panel-item,
+    setting-group,
+    setting-control,
+    setting-pane,
+    * {
+        /* Accents */
+        --color-accent-primary: var(--hv-accent) !important;
+        --color-accent-primary-hover: color-mix(in srgb, var(--hv-accent) 85%, var(--hv-bright-fg)) !important;
+        --color-accent-primary-active: color-mix(in srgb, var(--hv-accent) 75%, var(--hv-fg)) !important;
+        --color-accent-primary-selected: var(--hv-accent) !important;
+        --color-accent-attention: var(--hv-accent) !important;
+        --color-accent-secondary: var(--hv-accent) !important;
+        accent-color: var(--hv-accent) !important;
+
+        /* Surfaces */
+        --background-color-canvas: var(--hv-bg) !important;
+        --background-color-box: var(--hv-dark-bg) !important;
+        --background-color-box-info: var(--hv-darker-bg) !important;
+        --background-color-list-item-hover: color-mix(in srgb, var(--hv-selection) 50%, transparent) !important;
+        --background-color-overlay: color-mix(in srgb, var(--hv-darker-bg) 80%, transparent) !important;
+        --background-color-information: color-mix(in srgb, var(--hv-selection) 65%, transparent) !important;
+        --background-color-critical: color-mix(in srgb, var(--hv-red) 24%, var(--hv-dark-bg)) !important;
+        --background-color-warning: color-mix(in srgb, var(--hv-yellow) 20%, var(--hv-dark-bg)) !important;
+        --background-color-success: color-mix(in srgb, var(--hv-green) 20%, var(--hv-dark-bg)) !important;
+        --card-background-color: var(--hv-dark-bg) !important;
+        --card-header-background-color: var(--hv-dark-bg) !important;
+        --card-header-background-color-hover: color-mix(in srgb, var(--hv-selection) 48%, var(--hv-dark-bg)) !important;
+        --card-header-background-color-active: var(--hv-selection) !important;
+        --dialog-background-color: var(--hv-dark-bg) !important;
+        --popup-background-color: var(--hv-dark-bg) !important;
+        --panel-background-color: var(--hv-dark-bg) !important;
+        --sidebar-background-color: var(--hv-dark-bg) !important;
+        --table-background-color: var(--hv-dark-bg) !important;
+        --table-header-background-color: var(--hv-darker-bg) !important;
+        --table-header-text-color: var(--hv-bright-fg) !important;
+        --table-row-background-color: var(--hv-dark-bg) !important;
+        --table-row-background-color-alternate: var(--hv-darker-bg) !important;
+        --ai-controls-description-background-color: var(--hv-darker-bg) !important;
+
+        /* Text, Icons, Borders, Dialogs & Focus (clean 1px borders matching #appMenu-popup) */
+        --text-color: var(--hv-fg) !important;
+        --text-color-deemphasized: var(--hv-muted) !important;
+        --text-color-error: var(--hv-red) !important;
+        --text-color-accent-primary-selected: var(--hv-on-accent) !important;
+        --icon-color: var(--hv-fg) !important;
+        --icon-color-information: var(--hv-accent) !important;
+        --link-color: var(--hv-accent) !important;
+        --link-color-hover: color-mix(in srgb, var(--hv-accent) 80%, var(--hv-bright-fg)) !important;
+        --link-color-active: var(--hv-fg) !important;
+        --link-color-visited: var(--hv-blue) !important;
+
+        --border-color: color-mix(in srgb, var(--hv-muted) 52%, transparent) !important;
+        --border-color-deemphasized: color-mix(in srgb, var(--hv-muted) 35%, transparent) !important;
+        --border-color-interactive: color-mix(in srgb, var(--hv-muted) 68%, transparent) !important;
+        --border-color-interactive-hover: var(--hv-accent) !important;
+        --border-color-interactive-active: var(--hv-accent) !important;
+        --border-color-selected: var(--hv-accent) !important;
+        --card-border-color: color-mix(in srgb, var(--hv-muted) 52%, transparent) !important;
+        --card-border: 1px solid var(--card-border-color) !important;
+        --card-box-shadow: none !important;
+        --dialog-border-color: color-mix(in srgb, var(--hv-accent) 68%, transparent) !important;
+        --dialog-box-shadow: none !important;
+        --focus-outline-color: var(--hv-accent) !important;
+
+        /* Radii (overrides Nova 24px/9999px and LibreWolf 7px) */
+        --border-radius-xsmall: var(--hv-small-radius) !important;
+        --border-radius-small: var(--hv-small-radius) !important;
+        --border-radius-medium: var(--hv-ctrl-radius) !important;
+        --border-radius-large: var(--hv-radius) !important;
+        --border-radius-xlarge: var(--hv-radius) !important;
+        --border-radius-circle: var(--hv-pill-radius) !important;
+        --button-border-radius: var(--hv-ctrl-radius) !important;
+        --card-border-radius: var(--hv-radius) !important;
+        --card-border-radius-compact: var(--hv-ctrl-radius) !important;
+        --input-border-radius: var(--hv-ctrl-radius) !important;
+        --input-search-border-radius: var(--hv-ctrl-radius) !important;
+        --input-text-border-radius: var(--hv-ctrl-radius) !important;
+        --link-border-radius-focus: var(--hv-small-radius) !important;
+        --popup-border-radius: var(--hv-radius) !important;
+        --dialog-border-radius: var(--hv-radius) !important;
+        --panel-border-radius: var(--hv-radius) !important;
+        --panel-menuitem-border-radius: var(--hv-small-radius) !important;
+        --box-border-radius: var(--hv-radius) !important;
+        --box-border-radius-inner: var(--hv-ctrl-radius) !important;
+        --page-nav-button-border-radius: var(--hv-ctrl-radius) !important;
+        --page-nav-button-border-radius-focused: var(--hv-ctrl-radius) !important;
+        --toggle-border-radius: var(--hv-pill-radius) !important;
+        --panel-list-border-radius: var(--hv-radius) !important;
+        --panel-item-button-border-radius: var(--hv-small-radius) !important;
+        --content-search-handoff-ui-border-radius: var(--hv-ctrl-radius) !important;
+        --message-bar-icon-container-border-radius: var(--hv-ctrl-radius) !important;
+        --message-bar-icon-container-border-radius-start-start: var(--hv-ctrl-radius) !important;
+        --message-bar-icon-container-border-radius-end-start: var(--hv-ctrl-radius) !important;
+
+        /* Shadow-DOM Component Host Tokens */
+        --page-nav-border-color: color-mix(in srgb, var(--hv-muted) 42%, transparent) !important;
+        --page-nav-button-background-color: transparent !important;
+        --page-nav-button-background-color-hover: color-mix(in srgb, var(--hv-selection) 48%, transparent) !important;
+        --page-nav-button-background-color-active: var(--hv-selection) !important;
+        --page-nav-button-background-color-selected: var(--hv-accent) !important;
+        --page-nav-button-text-color: var(--hv-fg) !important;
+        --page-nav-button-text-color-hover: var(--hv-bright-fg) !important;
+        --page-nav-button-text-color-selected: var(--hv-on-accent) !important;
+        --page-nav-button-indicator-background-color: var(--hv-accent) !important;
+
+        --button-border-color: color-mix(in srgb, var(--hv-muted) 65%, transparent) !important;
+        --button-border-color-hover: var(--hv-accent) !important;
+        --button-border: 1px solid var(--button-border-color) !important;
+        --button-background-color: var(--hv-darker-bg) !important;
+        --button-background-color-hover: color-mix(in srgb, var(--hv-selection) 58%, transparent) !important;
+        --button-background-color-active: var(--hv-selection) !important;
+        --button-background-color-primary: var(--hv-accent) !important;
+        --button-background-color-primary-hover: color-mix(in srgb, var(--hv-accent) 85%, var(--hv-bright-fg)) !important;
+        --button-background-color-primary-active: var(--hv-accent) !important;
+        --button-text-color: var(--hv-fg) !important;
+        --button-text-color-hover: var(--hv-bright-fg) !important;
+        --button-text-color-primary: var(--hv-on-accent) !important;
+
+        --input-background-color: var(--hv-darker-bg) !important;
+        --input-border-color: color-mix(in srgb, var(--hv-muted) 65%, transparent) !important;
+        --input-text-color: var(--hv-fg) !important;
+
+        --toggle-background-color: var(--hv-darker-bg) !important;
+        --toggle-background-color-hover: color-mix(in srgb, var(--hv-selection) 45%, var(--hv-darker-bg)) !important;
+        --toggle-background-color-active: var(--hv-selection) !important;
+        --toggle-background-color-pressed: var(--hv-accent) !important;
+        --toggle-background-color-pressed-hover: color-mix(in srgb, var(--hv-accent) 85%, var(--hv-bright-fg)) !important;
+        --toggle-background-color-pressed-active: color-mix(in srgb, var(--hv-accent) 75%, var(--hv-fg)) !important;
+        --toggle-border-color: color-mix(in srgb, var(--hv-muted) 72%, transparent) !important;
+        --toggle-border-color-hover: var(--hv-accent) !important;
+        --toggle-dot-background-color: var(--hv-muted) !important;
+        --toggle-dot-background-color-hover: var(--hv-fg) !important;
+        --toggle-dot-background-color-active: var(--hv-bright-fg) !important;
+        --toggle-dot-background-color-on-pressed: var(--hv-on-accent) !important;
+
+        --box-border-color: color-mix(in srgb, var(--hv-muted) 52%, transparent) !important;
+        --box-border: 1px solid var(--box-border-color) !important;
+        --box-button-background-color: var(--hv-dark-bg) !important;
+        --box-button-background-color-hover: color-mix(in srgb, var(--hv-selection) 48%, var(--hv-dark-bg)) !important;
+        --box-button-background-color-active: var(--hv-selection) !important;
+
+        --panel-list-background-color: var(--hv-dark-bg) !important;
+        --panel-list-border-color: color-mix(in srgb, var(--hv-accent) 55%, var(--hv-muted)) !important;
+        --panel-list-text-color: var(--hv-fg) !important;
+        --panel-list-box-shadow: none !important;
+
+        /* Legacy --in-content-* compatibility tokens */
+        --in-content-page-background: var(--hv-bg) !important;
+        --in-content-page-color: var(--hv-fg) !important;
+        --in-content-box-background: var(--hv-dark-bg) !important;
+        --in-content-box-border-color: color-mix(in srgb, var(--hv-muted) 52%, transparent) !important;
+        --in-content-box-info-background: var(--hv-darker-bg) !important;
+        --in-content-button-background: var(--hv-darker-bg) !important;
+        --in-content-button-background-hover: color-mix(in srgb, var(--hv-selection) 58%, transparent) !important;
+        --in-content-button-background-active: var(--hv-selection) !important;
+        --in-content-primary-button-background: var(--hv-accent) !important;
+        --in-content-primary-button-background-hover: color-mix(in srgb, var(--hv-accent) 85%, var(--hv-bright-fg)) !important;
+        --in-content-primary-button-text-color: var(--hv-on-accent) !important;
+        --in-content-accent-color: var(--hv-accent) !important;
+        --in-content-table-background: var(--hv-dark-bg) !important;
+        --in-content-table-border-color: color-mix(in srgb, var(--hv-muted) 48%, transparent) !important;
+
+        scrollbar-color: color-mix(in srgb, var(--hv-muted) 65%, transparent) transparent !important;
+    }
+
+    html,
+    body,
+    * {
+        font-family: var(--hv-font-ui) !important;
+    }
+
+    code,
+    pre,
+    .monospace,
+    #prefs,
+    #prefs *,
+    kbd,
+    samp,
+    tt {
+        font-family: var(--hv-font-mono) !important;
+    }
+
+    #search-container,
+    #mainPrefPane {
+        background-color: var(--hv-bg) !important;
+    }
+
+    #mainPrefPane setting-pane section setting-group moz-card,
+    moz-card,
+    moz-box-group,
+    .card,
+    groupbox {
+        border: 1px solid var(--border-color) !important;
+        border-radius: var(--hv-radius) !important;
+        background-color: var(--hv-dark-bg) !important;
+    }
+
+    moz-fieldset,
+    fieldset {
+        border-color: var(--border-color) !important;
+        border-radius: var(--hv-radius) !important;
+    }
+
+    .dialogBox,
+    dialog:not(.customize-menu) {
+        background-color: var(--hv-dark-bg) !important;
+        color: var(--hv-fg) !important;
+        border: 1px solid var(--dialog-border-color) !important;
+        border-radius: var(--hv-radius) !important;
+        box-shadow: none !important;
+    }
+
+    .dialogTitleBar {
+        border-bottom: 1px solid color-mix(in srgb, var(--hv-muted) 40%, transparent) !important;
+    }
+
+    .setting-chooser-item::part(image) {
+        border: 1px solid var(--border-color) !important;
+        border-radius: var(--hv-ctrl-radius) !important;
+        background-color: var(--hv-darker-bg) !important;
+    }
+
+    .setting-chooser-item[checked]::part(image),
+    .setting-chooser-item[selected]::part(image) {
+        border: 1px solid var(--hv-accent) !important;
+    }
+
+    #etpBannerEl {
+        background-image: none !important;
+        background-color: var(--hv-dark-bg) !important;
+        border: 1px solid var(--border-color) !important;
+    }
+
+    moz-button:not([type="primary"]):not([type="icon ghost"]):not([type="ghost"])::part(button),
+    button:not(.primary):not([type="primary"]):not(.arrow-button):not(.wallpapers-reset):not(.tab-button):not(.wallpaper-input):not(.toggle-button):not([selected]):not([aria-pressed="true"]) {
+        background-color: var(--hv-darker-bg) !important;
+        color: var(--hv-fg) !important;
+        border: 1px solid var(--border-color-interactive) !important;
+    }
+
+    moz-button:not([type="primary"])::part(button):hover,
+    button:not(.arrow-button):not(.tab-button):not(.wallpaper-input):not(.toggle-button):not([selected]):not([aria-pressed="true"]):hover,
+    .button:hover {
+        border-color: var(--hv-accent) !important;
+        background-color: color-mix(in srgb, var(--hv-selection) 58%, var(--hv-dark-bg)) !important;
+        color: var(--hv-bright-fg) !important;
+    }
+
+    moz-toggle::part(button),
+    .toggle-button {
+        background-color: var(--hv-darker-bg) !important;
+        border: 1px solid color-mix(in srgb, var(--hv-muted) 72%, transparent) !important;
+        border-radius: var(--hv-pill-radius) !important;
+    }
+
+    moz-toggle::part(button):hover,
+    .toggle-button:enabled:hover {
+        border-color: var(--hv-accent) !important;
+    }
+
+    .toggle-button::before {
+        background-color: var(--hv-muted) !important;
+        border-radius: var(--hv-pill-radius) !important;
+    }
+
+    .toggle-button:enabled:hover::before {
+        background-color: var(--hv-fg) !important;
+    }
+
+    moz-toggle[pressed]::part(button),
+    .toggle-button[aria-pressed="true"] {
+        background-color: var(--hv-accent) !important;
+        border: 1px solid var(--hv-accent) !important;
+    }
+
+    moz-toggle[pressed]::part(button):hover,
+    .toggle-button[aria-pressed="true"]:enabled:hover {
+        background-color: color-mix(in srgb, var(--hv-accent) 85%, var(--hv-bright-fg)) !important;
+        border-color: color-mix(in srgb, var(--hv-accent) 85%, var(--hv-bright-fg)) !important;
+    }
+
+    .toggle-button[aria-pressed="true"]::before {
+        background-color: var(--hv-on-accent) !important;
+    }
+
+    moz-button[type="primary"]::part(button) {
+        background-color: var(--hv-accent) !important;
+        color: var(--hv-on-accent) !important;
+        border: 1px solid var(--hv-accent) !important;
+    }
+
+    input:not([type="checkbox"], [type="radio"]),
+    textarea,
+    select,
+    menulist {
+        background-color: var(--hv-darker-bg) !important;
+        color: var(--hv-fg) !important;
+        border: 1px solid var(--border-color-interactive) !important;
+    }
+
+    input:not([type="checkbox"], [type="radio"]):focus,
+    textarea:focus,
+    select:focus,
+    menulist:focus-within {
+        border-color: var(--hv-accent) !important;
+        outline: none !important;
+    }
+
+    button,
+    input,
+    select,
+    textarea,
+    .card,
+    dialog {
+        border-radius: var(--hv-ctrl-radius) !important;
+    }
+}
+
+@-moz-document url-prefix("about:librewolf") {
+    html,
+    body {
+        background: var(--hv-bg) !important;
+        background-image: none !important;
+        color: var(--hv-fg) !important;
+    }
+}
+
+/* Clean blank New Tab / Home / Private Browsing pages styled strictly via CSS */
+@-moz-document url-prefix("about:home"), url-prefix("about:newtab"), url-prefix("about:privatebrowsing") {
+    :root,
+    :root.nova-tokens,
+    html,
+    body {
+        --newtab-background-color: var(--hv-bg) !important;
+        --newtab-background-color-secondary: var(--hv-dark-bg) !important;
+        --newtab-background-card: color-mix(in srgb, var(--hv-dark-bg) 84%, transparent) !important;
+        --newtab-text-primary-color: var(--hv-fg) !important;
+        --newtab-text-secondary-color: var(--hv-muted) !important;
+        --newtab-primary-action-background: var(--hv-accent) !important;
+        --newtab-primary-element-text-color: var(--hv-on-accent) !important;
+        --newtab-element-hover-color: color-mix(in srgb, var(--hv-selection) 48%, transparent) !important;
+        --newtab-button-background: var(--hv-dark-bg) !important;
+        --newtab-button-hover-background: var(--hv-selection) !important;
+        --customize-menu-bg: var(--hv-dark-bg) !important;
+        background-color: var(--hv-bg) !important;
+        background-image: none !important;
+    }
+
+    /* Customize New Tab drawer & subpanels: opaque, crisp 1px border, readable toggles & cards */
+    .customize-menu,
+    .customize-menu.nova-enabled {
+        background: var(--hv-dark-bg) !important;
+        background-color: var(--hv-dark-bg) !important;
+        color: var(--hv-fg) !important;
+        border: 1px solid color-mix(in srgb, var(--hv-accent) 48%, var(--hv-muted)) !important;
+        border-radius: var(--hv-radius) !important;
+        box-shadow: none !important;
+    }
+
+    .customize-menu-content,
+    .sections-mgmt-panel,
+    .widgets-mgmt-panel,
+    .themes-mgmt-panel,
+    .customize-menu-content .close-button-wrapper,
+    .customize-menu-content .manage-settings-footer {
+        background: var(--hv-dark-bg) !important;
+        background-color: var(--hv-dark-bg) !important;
+        color: var(--hv-fg) !important;
+    }
+
+    .open-customization-button::part(button),
+    .personalize-button {
+        background-color: var(--hv-dark-bg) !important;
+        color: var(--hv-fg) !important;
+        border: 1px solid color-mix(in srgb, var(--hv-accent) 60%, var(--hv-muted)) !important;
+        border-radius: var(--hv-ctrl-radius) !important;
+        box-shadow: none !important;
+    }
+
+    .open-customization-button::part(button):hover,
+    .personalize-button:hover {
+        background-color: var(--hv-selection) !important;
+        border-color: var(--hv-accent) !important;
+    }
+
+    .nova-outer-wrapper.search-has-own-row::after,
+    .search-wrapper .search-inner-wrapper,
+    .top-site-outer .tile,
+    .card-outer,
+    .sections-card-ui,
+    .nova-enabled .focus-timer,
+    .nova-enabled .weather-widget,
+    .nova-enabled .clocks-widget,
+    .nova-enabled .lists,
+    .nova-enabled .widgets-add-button {
+        border-radius: var(--hv-ctrl-radius) !important;
+    }
+
+    .search-wrapper input:focus {
+        border-color: var(--hv-accent) !important;
+    }
+}

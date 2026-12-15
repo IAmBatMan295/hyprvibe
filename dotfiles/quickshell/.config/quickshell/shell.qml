@@ -6,6 +6,7 @@ import qs.Backend.Config
 import qs.Backend.Services
 import qs.Frontend.Bar
 import qs.Frontend.Polkit
+import "Frontend/Screensaver"
 import "Launcher"
 
 // Thin composition root wiring Backend singletons, Frontend Bar/Widgets/Panels,
@@ -39,6 +40,16 @@ ShellRoot {
 
   PolkitOverlay {
     id: polkitOverlay
+  }
+
+  ScreensaverOverlay {
+    id: screensaverOverlay
+    polkitActive: polkitOverlay.active
+    onWillOpen: {
+      if (launcher.open) launcher.dismiss()
+      if (shell.settingsOpen) shell.settingsOpen = false
+      if (mainBar.activePopout) mainBar.requestPopout(null)
+    }
   }
 
   onSettingsOpenChanged: {
@@ -171,6 +182,23 @@ ShellRoot {
         registered: polkitOverlay.registered,
         active: polkitOverlay.active,
         dialogLoaded: polkitOverlay.dialogLoaded
+      })
+    }
+  }
+
+  IpcHandler {
+    target: "hyprvibe.screensaver"
+
+    function open(): string { return screensaverOverlay.openScreensaver(false) }
+    function openForce(): string { return screensaverOverlay.openScreensaver(true) }
+    function close(): string { return screensaverOverlay.closeScreensaver() }
+    function toggle(): string { return screensaverOverlay.toggleScreensaver() }
+    function status(): string {
+      return JSON.stringify({
+        open: screensaverOverlay.open,
+        loaded: screensaverOverlay.loaded,
+        fullscreenBlocked: screensaverOverlay.fullscreenBlocked,
+        polkitActive: screensaverOverlay.polkitActive
       })
     }
   }

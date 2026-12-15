@@ -141,8 +141,8 @@ check_symlinks_and_state() {
   section "Symlinks & Runtime State ($TARGET_HOME)"
 
   local cfg_dirs=(
-    hypr nvim foot fontconfig tmux btop dunst gtk-3.0 gtk-4.0
-    madsnake mpd mpv ohmyposh quickshell rmpc Thunar
+    aria2 hypr nvim foot fontconfig git tmux btop dunst gtk-3.0 gtk-4.0
+    mpd mpv ohmyposh quickshell rmpc Thunar
   )
   local d
   for d in "${cfg_dirs[@]}"; do
@@ -157,6 +157,8 @@ check_symlinks_and_state() {
   check_symlink_target "${TARGET_HOME}/.zshrc" "~/.zshrc" 1
   check_symlink_target "${TARGET_HOME}/.gtkrc-2.0" "~/.gtkrc-2.0" 1
   check_symlink_target "${TARGET_HOME}/.local/bin/btop" "~/.local/bin/btop" 1
+  check_symlink_target "${TARGET_HOME}/.local/bin/hyprvibe-aria2d" "~/.local/bin/hyprvibe-aria2d" 1
+  check_symlink_target "${TARGET_HOME}/.config/systemd/user/aria2.service" "~/.config/systemd/user/aria2.service" 1
 
   # Check any broken symlinks in .config / .local/bin cleanly (HyprVibe-related -> FAIL; unrelated -> WARN)
   local broken_link

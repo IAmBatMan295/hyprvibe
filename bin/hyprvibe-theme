@@ -556,6 +556,53 @@ gtk-application-prefer-dark-theme=${gtk_dark_pref}
     _run_gsettings_set "org.gnome.desktop.interface" "font-name" "${font_family} ${pt_size}"
 }
 
+sync_librewolf_appearance() {
+    local tpl_dir="${ROOT_DIR}/templates/librewolf"
+    local tpl_file="${tpl_dir}/librewolf-tokens.css.tpl"
+    local colors_file="${STATE_DIR}/colors.toml"
+
+    [[ -f "$tpl_file" && -f "$colors_file" ]] || return 0
+    load_colors_file "$colors_file"
+
+    local font_ui font_mono r win_r ctrl_r small_r pill_r mode scheme dark_txt light_txt
+    font_ui="$(_resolve_effective_font_prop "apps" "gtk" "")"
+    if [[ -z "$font_ui" ]]; then
+        font_ui="$(_resolve_effective_font_prop "roles" "body" "JetBrainsMono Nerd Font")"
+    fi
+    font_mono="$(_resolve_effective_font_prop "roles" "mono" "JetBrainsMono Nerd Font")"
+
+    r="$(resolve_window_rounding)"
+    win_r="$r"
+    ctrl_r=$(( r > 6 ? 6 : r ))
+    small_r=$(( r > 4 ? 4 : r ))
+    pill_r=0
+    (( r > 0 )) && pill_r=9999
+
+    mode="$(get_theme_color "mode" "dark")"
+    if [[ "$mode" == "light" ]]; then
+        scheme="light"
+        dark_txt="$(get_theme_color "foreground" "#11111b")"
+        light_txt="$(get_theme_color "background" "#ffffff")"
+    else
+        scheme="dark"
+        dark_txt="$(get_theme_color "darker_background" "#11111b")"
+        light_txt="$(get_theme_color "bright_foreground" "#ffffff")"
+    fi
+
+    THEME_COLORS[librewolf_font_ui]="${font_ui//\"/}"
+    THEME_COLORS[librewolf_font_mono]="${font_mono//\"/}"
+    THEME_COLORS[librewolf_win_r]="$win_r"
+    THEME_COLORS[librewolf_ctrl_r]="$ctrl_r"
+    THEME_COLORS[librewolf_small_r]="$small_r"
+    THEME_COLORS[librewolf_pill_r]="$pill_r"
+    THEME_COLORS[librewolf_scheme]="$scheme"
+    THEME_COLORS[librewolf_on_accent]="$(contrast_text_on_hex "$(get_theme_color "accent" "#a63232")" "$dark_txt" "$light_txt")"
+
+    local user_home="${USER_HOME:-$HOME}"
+    render_template "$tpl_file" "${STATE_DIR}/librewolf-tokens.css"
+    link_librewolf_profile_files "$tpl_dir" "${STATE_DIR}" "$user_home"
+}
+
 _effective_dbus_addr() {
     if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
         printf '%s\n' "$DBUS_SESSION_BUS_ADDRESS"
@@ -618,6 +665,7 @@ cmd_sync_appearance() {
     sync_dunst_corner_radius
     reload_dunst_daemon "$_DUNST_LAST_FONT" "${_DUNST_CFG_CHANGED:-0}"
     sync_gtk_appearance
+    sync_librewolf_appearance
     _sync_sddm_from_state ""
     flock -u 9
 }
@@ -951,6 +999,7 @@ cmd_set() {
 
     sync_dunst_corner_radius
     sync_gtk_appearance
+    sync_librewolf_appearance
     reload_dunst_daemon "$_DUNST_LAST_FONT" 1
 
     if command -v tmux >/dev/null 2>&1 && pgrep -x tmux >/dev/null 2>&1; then

@@ -53,9 +53,9 @@ zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'
 zstyle ':completion:*' menu no
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
 
-# fzf-tab configuration - show hidden files in preview
-zstyle ':fzf-tab:complete:cd:*' fzf-preview 'ls -A --color $realpath'
-zstyle ':fzf-tab:complete:*:*' fzf-preview 'ls -A --color $realpath 2>/dev/null || echo "$realpath"'
+# fzf-tab configuration - show hidden files & syntax-highlighted file previews
+zstyle ':fzf-tab:complete:cd:*' fzf-preview 'if command -v eza >/dev/null 2>&1; then eza -a --color=always --icons=auto --group-directories-first "$realpath"; else ls -A --color "$realpath"; fi'
+zstyle ':fzf-tab:complete:*:*' fzf-preview 'if [[ -d "$realpath" ]]; then if command -v eza >/dev/null 2>&1; then eza -a --color=always --icons=auto --group-directories-first "$realpath"; else ls -A --color "$realpath"; fi; elif [[ -f "$realpath" ]]; then if command -v bat >/dev/null 2>&1; then bat --color=always --style=numbers --line-range=:200 "$realpath"; else head -n 100 "$realpath"; fi; else echo "$realpath"; fi'
 
 # Include hidden files in fzf completion
 if command -v fd >/dev/null 2>&1; then
@@ -64,14 +64,24 @@ else
   export FZF_DEFAULT_COMMAND='find . -type f -o -type d'
 fi
 export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
+export BAT_THEME="ansi"
 
 eval "$(fzf --zsh)"
+if command -v zoxide >/dev/null 2>&1; then
+  eval "$(zoxide init zsh)"
+fi
 
 # Dynamic FZF Theme Integration
 FZF_THEME="${XDG_STATE_HOME:-$HOME/.local/state}/hyprvibe/current/fzf.zsh"
 [[ -f "$FZF_THEME" ]] && source "$FZF_THEME"
 
-alias ls='ls --color'
+if command -v eza >/dev/null 2>&1; then
+  alias ls='eza --icons=auto --group-directories-first'
+  alias ll='eza -la --icons=auto --group-directories-first'
+  alias la='eza -a --icons=auto --group-directories-first'
+else
+  alias ls='ls --color'
+fi
 alias zshrc='nvim ~/.zshrc'
 
 cpg() {

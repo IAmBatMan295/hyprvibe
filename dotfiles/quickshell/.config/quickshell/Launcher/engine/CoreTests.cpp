@@ -82,6 +82,13 @@ int main(int argc, char** argv) {
   const QVariantMap bl1 = core.readBacklight(root + "/bl");
   assert(bl1.value("available").toBool());
   assert(bl1.value("percent").toInt() == 40);
+  assert(bl1.value("raw").toLongLong() == 400);
+  assert(bl1.value("maxRaw").toLongLong() == 1000);
+  assert(bl1.value("device").toString() == "intel_backlight");
+  assert(core.setBacklightRaw(150, "intel_backlight", root + "/bl"));
+  assert(core.readBacklight(root + "/bl").value("raw").toLongLong() == 150);
+  assert(core.setBacklightRaw(300, "intel_backlight", root + "/bl"));
+  assert(core.readBacklight(root + "/bl").value("raw").toLongLong() == 300);
   assert(core.setBacklightPercent(75, root + "/bl"));
   const QVariantMap bl2 = core.readBacklight(root + "/bl");
   assert(bl2.value("percent").toInt() == 75);

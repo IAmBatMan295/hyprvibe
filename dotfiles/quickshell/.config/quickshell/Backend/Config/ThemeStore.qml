@@ -21,6 +21,10 @@ QtObject {
   property color accent: "#cacccc"
   property color urgent: "#a55555"
   property color muted: "#707880"
+  property var paletteColors: [
+    "#cc241d", "#98971a", "#d79921", "#458588", "#b16286", "#689d6a",
+    "#fb4934", "#b8bb26", "#fabd2f", "#83a598", "#d3869b", "#8ec07c"
+  ]
   readonly property int iconThemeGeneration: SystemCore.iconThemeGeneration
 
   property var themeShellValues: ({})
@@ -196,9 +200,11 @@ QtObject {
     var color4Value = ""
     var color7Value = ""
     var color8Value = ""
+    var slotValues = {}
     for (var i = 0; i < lines.length; i++) {
       var match = lines[i].match(/^\s*([A-Za-z0-9_-]+)\s*=\s*["']?(#[0-9A-Fa-f]{6})/)
       if (!match) continue
+      slotValues[match[1]] = match[2]
       if (match[1] === "foreground") { foreground = match[2]; loadedForeground = true }
       else if (match[1] === "background") { background = match[2]; loadedBackground = true }
       else if (match[1] === "accent") { accent = match[2]; foundAccent = true }
@@ -213,6 +219,25 @@ QtObject {
     if (!loadedForeground && color7Value.length > 0) foreground = color7Value
     if (!foundAccent && color4Value.length > 0) accent = color4Value
     if (!foundMuted) muted = color8Value.length > 0 ? color8Value : foreground
+
+    var chromKeys = [
+      "red", "green", "yellow", "blue", "magenta", "cyan", "orange",
+      "bright_red", "bright_green", "bright_yellow", "bright_blue", "bright_magenta", "bright_cyan",
+      "color1", "color2", "color3", "color4", "color5", "color6",
+      "color9", "color10", "color11", "color12", "color13", "color14"
+    ]
+    var collected = []
+    var seenHex = {}
+    for (var k = 0; k < chromKeys.length; k++) {
+      var hx = slotValues[chromKeys[k]]
+      if (!hx) continue
+      var low = hx.toLowerCase()
+      if (low === "#000000" || low === "#ffffff" || seenHex[low]) continue
+      seenHex[low] = true
+      collected.push(hx)
+    }
+    if (collected.length === 0) collected.push(accent)
+    paletteColors = collected
     SystemCore.syncIconTheme()
   }
 

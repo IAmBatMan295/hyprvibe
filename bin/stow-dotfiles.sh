@@ -13,21 +13,27 @@ fi
 
 # shellcheck disable=SC1090
 source "$COMMON_LIB"
+THEME_LIB="${SCRIPT_DIR}/lib/theme-engine.sh"
+if [[ -r "$THEME_LIB" ]]; then
+    # shellcheck disable=SC1090
+    source "$THEME_LIB"
+fi
 
 DOTFILES_DIR="${ROOT_DIR}/dotfiles"
 USER_HOME="${USER_HOME:-$(resolve_user_home)}"
 
 PACKAGES=(
+    aria2
     btop
     dunst
     fontconfig
     foot
+    git
     gtk-2.0
     gtk-3.0
     gtk-4.0
     hypr
     llama-server
-    madsnake
     mpd
     mpv
     nvim
@@ -236,6 +242,10 @@ main() {
             backup_and_prepare_target "$target_thunar" || return 1
         fi
         sed "s|_USER_HOME_|${USER_HOME}|g" "${ROOT_DIR}/templates/xfce4/thunar.xml.template" > "$target_thunar"
+    fi
+
+    if declare -F link_librewolf_profile_files >/dev/null 2>&1 && [[ -d "${ROOT_DIR}/templates/librewolf" ]]; then
+        link_librewolf_profile_files "${ROOT_DIR}/templates/librewolf" "${USER_HOME}/.local/state/hyprvibe/current" "${USER_HOME}"
     fi
 
     log_success "Dotfiles stow step completed successfully."

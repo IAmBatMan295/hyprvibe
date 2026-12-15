@@ -43,6 +43,9 @@ public:
                                     const QString& sysCpuRoot = QString());
   Q_INVOKABLE QVariantMap readMemory(const QString& meminfoPath = QString()) const;
   Q_INVOKABLE QVariantMap readBacklight(const QString& backlightRoot = QString()) const;
+  Q_INVOKABLE bool setBacklightRaw(qint64 raw,
+                                   const QString& deviceName = QString(),
+                                   const QString& backlightRoot = QString()) const;
   Q_INVOKABLE bool setBacklightPercent(int percent,
                                        const QString& backlightRoot = QString()) const;
   Q_INVOKABLE QVariantMap readBatterySysfs(const QString& powerSupplyRoot = QString()) const;

@@ -100,6 +100,7 @@ QtObject {
     global_display: "GLOBAL / Display & Input",
     global_bar: "GLOBAL / Bar Layout",
     global_launcher: "GLOBAL / Launcher",
+    global_screensaver: "GLOBAL / Screensaver",
     theme_fonts: "THEME / Fonts",
     theme_surfaces: "THEME / Bar & Panels",
     theme_hyprland: "THEME / Hyprland & Effects"
@@ -112,6 +113,9 @@ QtObject {
     "launcher.y-offset": "global_launcher",
     "launcher.matching": "global_launcher",
     "launcher.animation": "global_launcher",
+    "screensaver.speed-ms": "global_screensaver",
+    "screensaver.max-length": "global_screensaver",
+    "screensaver.dim-brightness": "global_screensaver",
     "roles.heading": "theme_fonts",
     "roles.body": "theme_fonts",
     "roles.mono": "theme_fonts",
@@ -162,6 +166,9 @@ QtObject {
     "launcher.y-offset": "Vertical offset (Y)",
     "launcher.matching": "Matching mode",
     "launcher.animation": "Open animation",
+    "screensaver.speed-ms": "Snake step interval",
+    "screensaver.max-length": "Max length before reset",
+    "screensaver.dim-brightness": "Overlay brightness",
     "roles.heading": "Heading font",
     "roles.body": "Body font",
     "roles.mono": "Mono / Telemetry font",
@@ -244,6 +251,9 @@ QtObject {
       case "qs_launcher":
       case "global_launcher":
         return "global_launcher"
+      case "screensaver":
+      case "global_screensaver":
+        return "global_screensaver"
       case "fonts":
       case "general":
       case "qs_general":
@@ -737,23 +747,25 @@ QtObject {
     return out
   }
 
+  function _globalKeysDirty(secId) {
+    var keys = _sectionKeys(secId)
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i]
+      if (((k in draftGlobalShell) !== (k in pendingGlobalShell))
+          || !_scalarEqual(draftGlobalShell[k], pendingGlobalShell[k])) return true
+    }
+    return false
+  }
+
   function sectionDraftDirty(sectionId) {
     var sec = normalizeSectionId(sectionId || activeSectionId)
     if (sec === "global_theme") return String(draftTheme || "") !== String(pendingTheme || "")
     if (sec === "global_bar") return !_jsonEqual(draftBarConfig, pendingBarConfig)
     if (sec === "global_display") {
-      if (!_jsonEqual(draftHyprGlobal, pendingHyprGlobal)) return true
-      return ((("ui.scale" in draftGlobalShell) !== ("ui.scale" in pendingGlobalShell))
-        || !_scalarEqual(draftGlobalShell["ui.scale"], pendingGlobalShell["ui.scale"]))
+      return !_jsonEqual(draftHyprGlobal, pendingHyprGlobal) || _globalKeysDirty("global_display")
     }
-    if (sec === "global_launcher") {
-      var lkeys = _sectionKeys("global_launcher")
-      for (var li = 0; li < lkeys.length; li++) {
-        var lk = lkeys[li]
-        if (((lk in draftGlobalShell) !== (lk in pendingGlobalShell))
-            || !_scalarEqual(draftGlobalShell[lk], pendingGlobalShell[lk])) return true
-      }
-      return false
+    if (sec === "global_launcher" || sec === "global_screensaver") {
+      return _globalKeysDirty(sec)
     }
 
     if (targetScope === allThemesToken) {
@@ -784,7 +796,7 @@ QtObject {
       pendingTheme = draftTheme
     } else if (sec === "global_bar") {
       pendingBarConfig = _structuralBar(draftBarConfig)
-    } else if (sec === "global_display" || sec === "global_launcher") {
+    } else if (sec === "global_display" || sec === "global_launcher" || sec === "global_screensaver") {
       if (sec === "global_display") pendingHyprGlobal = Util.cloneJson(draftHyprGlobal)
       var nextG = Util.cloneJson(pendingGlobalShell || {})
       var gKeys = _sectionKeys(sec)
@@ -871,7 +883,7 @@ QtObject {
       draftBarConfig = _structuralBar(ShellConfig.builtinShellConfig.bar)
       return
     }
-    if (sec === "global_display" || sec === "global_launcher") {
+    if (sec === "global_display" || sec === "global_launcher" || sec === "global_screensaver") {
       if (sec === "global_display") draftHyprGlobal = SystemCore.defaultHyprGlobal()
       var nextG = Util.cloneJson(draftGlobalShell || {})
       var gKeys = _sectionKeys(sec)
@@ -948,6 +960,9 @@ QtObject {
     }
     if (val === null) return "Theme default"
     if (val === undefined || String(val).trim() === "") return "Default"
+    if (key === "screensaver.speed-ms") return String(val) + " ms"
+    if (key === "screensaver.max-length") return String(val) + " seg"
+    if (key === "screensaver.dim-brightness") return String(val) + "%"
     if (typeof val === "boolean") return val ? "On" : "Off"
     var s = String(val).trim().toLowerCase()
     if (s === "true") return "On"

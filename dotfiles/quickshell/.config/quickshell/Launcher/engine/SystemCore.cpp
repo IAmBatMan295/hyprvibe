@@ -1,6 +1,9 @@
 #include "SystemCore.hpp"
 
 #include <QDir>
+#include <QDBusConnection>
+#include <QDBusInterface>
+#include <QDBusMessage>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
@@ -168,7 +171,10 @@ bool isGlobalShellKey(const QString& key) {
       || key == QStringLiteral("launcher.x-offset")
       || key == QStringLiteral("launcher.y-offset")
       || key == QStringLiteral("launcher.matching")
-      || key == QStringLiteral("launcher.animation");
+      || key == QStringLiteral("launcher.animation")
+      || key == QStringLiteral("screensaver.speed-ms")
+      || key == QStringLiteral("screensaver.max-length")
+      || key == QStringLiteral("screensaver.dim-brightness");
 }
 
 bool isRemovedFontOverrideKey(const QString& key) {
@@ -522,11 +528,75 @@ QVariantMap SystemCore::readBacklight(const QString& backlightRoot) const {
       return {
         {QStringLiteral("available"), true},
         {QStringLiteral("percent"), pct},
+        {QStringLiteral("raw"), cur},
+        {QStringLiteral("maxRaw"), maxVal},
         {QStringLiteral("device"), name}
       };
     }
   }
   return {{QStringLiteral("available"), false}, {QStringLiteral("percent"), 40}};
+}
+
+bool SystemCore::setBacklightRaw(qint64 raw, const QString& deviceName, const QString& backlightRoot) const {
+  QString root = backlightRoot;
+  if (root.isEmpty()) {
+    const QByteArray envPath = qgetenv("HYPRVIBE_BACKLIGHT_PATH");
+    root = envPath.isEmpty() ? QStringLiteral("/sys/class/backlight") : QString::fromUtf8(envPath);
+  }
+  QDir dir(root);
+  if (!dir.exists()) return false;
+
+  const QStringList entries = dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+  QString resolvedName;
+  qint64 maxVal = 0;
+  for (const QString& name : entries) {
+    if (!deviceName.isEmpty() && name != deviceName) continue;
+    const QString devDir = root + QLatin1Char('/') + name;
+    if (readInt64File(devDir + QStringLiteral("/max_brightness"), maxVal) && maxVal > 0) {
+      resolvedName = name;
+      break;
+    }
+  }
+  if (resolvedName.isEmpty() && !deviceName.isEmpty()) {
+    for (const QString& name : entries) {
+      const QString devDir = root + QLatin1Char('/') + name;
+      if (readInt64File(devDir + QStringLiteral("/max_brightness"), maxVal) && maxVal > 0) {
+        resolvedName = name;
+        break;
+      }
+    }
+  }
+  if (resolvedName.isEmpty() || maxVal <= 0) return false;
+
+  const qint64 targetRaw = std::clamp<qint64>(raw, 0, maxVal);
+  const QString devDir = root + QLatin1Char('/') + resolvedName;
+  QFile f(devDir + QStringLiteral("/brightness"));
+  if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    f.write(QByteArray::number(targetRaw));
+    f.close();
+    return true;
+  }
+
+  if (!backlightRoot.isEmpty() || !qgetenv("HYPRVIBE_BACKLIGHT_PATH").isEmpty()) return false;
+
+  // Synchronous systemd-logind SetBrightness over system DBus (sub-ms, zero fork race)
+  QDBusInterface session(
+      QStringLiteral("org.freedesktop.login1"),
+      QStringLiteral("/org/freedesktop/login1/session/auto"),
+      QStringLiteral("org.freedesktop.login1.Session"),
+      QDBusConnection::systemBus());
+  if (session.isValid()) {
+    const QDBusMessage reply = session.call(
+        QStringLiteral("SetBrightness"),
+        QStringLiteral("backlight"),
+        resolvedName,
+        static_cast<quint32>(targetRaw));
+    if (reply.type() != QDBusMessage::ErrorMessage) return true;
+  }
+
+  return QProcess::startDetached(
+      QStringLiteral("brightnessctl"),
+      {QStringLiteral("-d"), resolvedName, QStringLiteral("set"), QString::number(targetRaw), QStringLiteral("-q")});
 }
 
 bool SystemCore::setBacklightPercent(int percent, const QString& backlightRoot) const {
@@ -1147,7 +1217,7 @@ QString SystemCore::renderShellToml(const QVariantMap& values) const {
   static const QStringList order = {
     QStringLiteral("ui"), QStringLiteral("roles"), QStringLiteral("apps"), QStringLiteral("font"),
     QStringLiteral("spacing"), QStringLiteral("corner"), QStringLiteral("effects"),
-    QStringLiteral("bar"), QStringLiteral("panels"), QStringLiteral("launcher"), QStringLiteral("hyprland")
+    QStringLiteral("bar"), QStringLiteral("panels"), QStringLiteral("launcher"), QStringLiteral("screensaver"), QStringLiteral("hyprland")
   };
 
   QMap<QString, QList<QPair<QString, QString>>> sections;

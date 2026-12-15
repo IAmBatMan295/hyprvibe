@@ -32,9 +32,9 @@ require("lazy").setup({
   },
   install = { colorscheme = { "catppuccin", "everforest", "gruvbox", "tokyonight", "immortal" } },
   checker = {
-    enabled = true, -- check for plugin updates periodically
-    notify = false, -- notify on update
-  }, -- automatically check for plugin updates
+    enabled = false, -- manual updates via :Lazy (git handled from terminal)
+    notify = false,
+  },
   performance = {
     rtp = {
       -- disable some rtp plugins

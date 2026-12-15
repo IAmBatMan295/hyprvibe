@@ -508,3 +508,194 @@ render_all_templates() {
     )
     return $?
 }
+
+contrast_text_on_hex() {
+    local hex="${1#\#}"
+    local dark_fg="${2:-#11111b}"
+    local light_fg="${3:-#ffffff}"
+    if [[ "$hex" =~ ^[0-9a-fA-F]{6}$ ]]; then
+        local r=$(( 16#${hex:0:2} ))
+        local g=$(( 16#${hex:2:2} ))
+        local b=$(( 16#${hex:4:2} ))
+        if (( 299 * r + 587 * g + 114 * b >= 145000 )); then
+            printf '%s\n' "$dark_fg"
+            return 0
+        fi
+    fi
+    printf '%s\n' "$light_fg"
+}
+
+discover_librewolf_profiles() {
+    local user_home="${1:-${USER_HOME:-$HOME}}"
+    local cfg_home="${user_home}/.config"
+    if [[ -n "${XDG_CONFIG_HOME:-}" && "${XDG_CONFIG_HOME%/}" == "${user_home%/}/"* ]]; then
+        cfg_home="${XDG_CONFIG_HOME%/}"
+    fi
+
+    local -a roots=("${cfg_home}/librewolf/librewolf" "${user_home}/.config/librewolf/librewolf" "${user_home}/.librewolf")
+    local -A seen_roots=() seen_profiles=()
+    local root cand rel resolved
+
+    for root in "${roots[@]}"; do
+        [[ -d "$root" && -z "${seen_roots[$root]:-}" ]] || continue
+        seen_roots["$root"]=1
+
+        if [[ -r "${root}/installs.ini" ]]; then
+            while IFS= read -r rel; do
+                rel="${rel%$'\r'}"
+                [[ -n "$rel" ]] || continue
+                cand="${rel}"
+                [[ "$cand" == /* ]] || cand="${root}/${rel}"
+                if [[ -d "$cand" ]]; then
+                    resolved="$(realpath -m "$cand" 2>/dev/null || printf '%s' "$cand")"
+                    if [[ -z "${seen_profiles[$resolved]:-}" ]]; then
+                        seen_profiles["$resolved"]=1
+                        printf '%s\n' "$cand"
+                    fi
+                fi
+            done < <(awk -F= '/^[[:space:]]*Default[[:space:]]*=/{ gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2 }' "${root}/installs.ini")
+        fi
+
+        if [[ -r "${root}/profiles.ini" ]]; then
+            while IFS=$'\t' read -r is_rel ppath; do
+                ppath="${ppath%$'\r'}"
+                [[ -n "$ppath" ]] || continue
+                if [[ "$is_rel" == "0" || "$ppath" == /* ]]; then
+                    cand="$ppath"
+                else
+                    cand="${root}/${ppath}"
+                fi
+                if [[ -d "$cand" ]]; then
+                    resolved="$(realpath -m "$cand" 2>/dev/null || printf '%s' "$cand")"
+                    if [[ -z "${seen_profiles[$resolved]:-}" ]]; then
+                        seen_profiles["$resolved"]=1
+                        printf '%s\n' "$cand"
+                    fi
+                fi
+            done < <(
+                awk '
+                    function flush_sec() {
+                        if (in_prof && path_v != "") {
+                            printf "%s\t%s\n", (rel_v == "" ? "1" : rel_v), path_v
+                        }
+                        in_prof = 0; rel_v = "1"; path_v = ""
+                    }
+                    /^[[:space:]]*\[/ {
+                        flush_sec()
+                        in_prof = ($0 ~ /^[[:space:]]*\[Profile/)
+                        next
+                    }
+                    in_prof && /^[[:space:]]*IsRelative[[:space:]]*=/ {
+                        v = $0; sub(/^[^=]*=/, "", v); gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); rel_v = v
+                    }
+                    in_prof && /^[[:space:]]*Path[[:space:]]*=/ {
+                        v = $0; sub(/^[^=]*=/, "", v); gsub(/^[[:space:]]+|[[:space:]]+$/, "", v); path_v = v
+                    }
+                    END { flush_sec() }
+                ' "${root}/profiles.ini"
+            )
+        fi
+    done
+}
+
+_fallback_librewolf_tokens_css() {
+    cat << 'EOF'
+/* Auto-generated fallback by HyprVibe theme engine. */
+:root {
+    --hv-bg: #000000;
+    --hv-dark-bg: #0d0d0d;
+    --hv-darker-bg: #080808;
+    --hv-light-bg: #1e1e1e;
+    --hv-fg: #b0b0b0;
+    --hv-dark-fg: #737373;
+    --hv-bright-fg: #f5f5f5;
+    --hv-accent: #8f8f8f;
+    --hv-on-accent: #f5f5f5;
+    --hv-selection: #2e2e2e;
+    --hv-muted: #6e6e6e;
+    --hv-red: #cc241d;
+    --hv-yellow: #d79921;
+    --hv-green: #98971a;
+    --hv-cyan: #689d6a;
+    --hv-blue: #458588;
+    --hv-magenta: #b16286;
+
+    --hv-font-ui: "JetBrainsMono Nerd Font", sans-serif;
+    --hv-font-mono: "JetBrainsMono Nerd Font", monospace;
+    --hv-radius: 0px;
+    --hv-ctrl-radius: 0px;
+    --hv-small-radius: 0px;
+    --hv-pill-radius: 0px;
+    --hv-scheme: dark;
+    color-scheme: dark;
+}
+EOF
+}
+
+_install_managed_librewolf_css() {
+    local tpl_file="$1"
+    local tokens_file="$2"
+    local dst_file="$3"
+
+    [[ -r "$tpl_file" ]] || return 0
+    local dst_dir dst_base tmp_out
+    dst_dir="$(dirname "$dst_file")"
+    dst_base="$(basename "$dst_file")"
+
+    if [[ -L "$dst_file" ]]; then
+        rm -f "$dst_file"
+    elif [[ -e "$dst_file" ]]; then
+        if ! grep -qE 'Managed by HyprVibe|@import "hyprvibe-tokens\.css";' "$dst_file" 2>/dev/null; then
+            mv -f "$dst_file" "${dst_file}.hyprvibe_bak_$(date +%Y%m%d_%H%M%S)"
+        fi
+    fi
+
+    tmp_out="$(mktemp "${dst_dir}/.${dst_base}.XXXXXX")"
+    {
+        printf '/* Managed by HyprVibe theme engine. Do not edit directly. */\n'
+        if [[ -r "$tokens_file" ]]; then
+            cat "$tokens_file"
+        else
+            _fallback_librewolf_tokens_css
+        fi
+        printf '\n'
+        sed '/^@import "hyprvibe-tokens\.css";/d' "$tpl_file"
+    } > "$tmp_out"
+    chmod 644 "$tmp_out" 2>/dev/null || true
+    mv -f "$tmp_out" "$dst_file"
+}
+
+link_librewolf_profile_files() {
+    local templates_dir="$1"
+    local state_dir="$2"
+    local user_home="${3:-${USER_HOME:-$HOME}}"
+
+    [[ -d "$templates_dir" ]] || return 0
+
+    local tokens_file="${state_dir}/librewolf-tokens.css"
+    local prof_dir chrome_dir name src dst tmp_tok
+    while IFS= read -r prof_dir; do
+        [[ -d "$prof_dir" ]] || continue
+        chrome_dir="${prof_dir}/chrome"
+        mkdir -p "$chrome_dir"
+
+        for name in userChrome.css userContent.css; do
+            src="${templates_dir}/${name}"
+            dst="${chrome_dir}/${name}"
+            _install_managed_librewolf_css "$src" "$tokens_file" "$dst"
+        done
+
+        dst="${chrome_dir}/hyprvibe-tokens.css"
+        if [[ -L "$dst" ]]; then
+            rm -f "$dst"
+        fi
+        tmp_tok="$(mktemp "${chrome_dir}/.hyprvibe-tokens.css.XXXXXX")"
+        if [[ -r "$tokens_file" ]]; then
+            cp -f "$tokens_file" "$tmp_tok"
+        else
+            _fallback_librewolf_tokens_css > "$tmp_tok"
+        fi
+        chmod 644 "$tmp_tok" 2>/dev/null || true
+        mv -f "$tmp_tok" "$dst"
+    done < <(discover_librewolf_profiles "$user_home")
+}

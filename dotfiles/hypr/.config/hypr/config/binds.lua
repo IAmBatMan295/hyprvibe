@@ -3,7 +3,7 @@ local fileManager = "thunar"
 local menu = "hyprvibe-dmenu --preset drun --toggle"
 local mainMod = "SUPER"
 
-hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("madsnake"))
+hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("quickshell ipc call hyprvibe.screensaver toggle"), { submap_universal = true })
 hl.bind(mainMod .. " + Q", hl.dsp.exec_cmd(terminal))
 hl.bind(mainMod .. " + C", hl.dsp.window.close())
 hl.bind(mainMod .. " + F", hl.dsp.exec_cmd(fileManager))
@@ -11,11 +11,19 @@ hl.bind(mainMod .. " + V", hl.dsp.window.fullscreen({ mode = 0 }))
 hl.bind(mainMod .. " + Return", hl.dsp.exec_cmd(menu), { submap_universal = true })
 hl.bind(mainMod .. " + D", hl.dsp.layout("togglesplit"))
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/toggle-refresh.sh"))
-hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("chromium"))
+hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("librewolf"))
 hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("foot --override=main.pad=0x0 --override=colors-dark.alpha=1.0 -e nvim"))
 hl.bind(mainMod .. " + W", hl.dsp.exec_cmd("quickshell ipc call hyprvibe.bar toggle"))
-hl.bind(mainMod .. " + SHIFT + T", hl.dsp.exec_cmd(os.getenv("HOME") .. "/hyprvibe/bin/hyprvibe-theme menu"), { submap_universal = true })
-hl.bind(mainMod .. " + comma", hl.dsp.exec_cmd("quickshell ipc call hyprvibe.settings toggle"), { submap_universal = true })
+hl.bind(
+	mainMod .. " + SHIFT + T",
+	hl.dsp.exec_cmd(os.getenv("HOME") .. "/hyprvibe/bin/hyprvibe-theme menu"),
+	{ submap_universal = true }
+)
+hl.bind(
+	mainMod .. " + comma",
+	hl.dsp.exec_cmd("quickshell ipc call hyprvibe.settings toggle"),
+	{ submap_universal = true }
+)
 
 hl.bind(
 	"F12",
@@ -31,11 +39,34 @@ hl.bind(
 	),
 	{ submap_universal = true }
 )
+hl.bind(
+	mainMod .. " + F12",
+	hl.dsp.exec_cmd(
+		[[mkdir -p ~/Pictures/Screenshots && out="$HOME/Pictures/Screenshots/Screenshot-$(date +%Y-%m-%d_%H-%M-%S).png" && geom=$(slurp) && grim -g "$geom" - | satty --filename - --output-filename "$out" --copy-command wl-copy --save-after-copy --disable-notifications --actions-on-enter save-to-clipboard --actions-on-escape exit --early-exit && [ -f "$out" ] && notify-send "Screenshot" "Annotated screenshot taken" -t 1000]]
+	),
+	{ submap_universal = true }
+)
 
-hl.bind("SHIFT + F11", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/screen-record.sh"), { submap_universal = true })
-hl.bind(mainMod .. " + grave", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/clipboard-menu.sh"), { submap_universal = true })
-hl.bind(mainMod .. " + P", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/power-profiles.sh"), { submap_universal = true })
-hl.bind(mainMod .. " + M", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/power-menu.sh"), { submap_universal = true })
+hl.bind(
+	"SHIFT + F11",
+	hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/screen-record.sh"),
+	{ submap_universal = true }
+)
+hl.bind(
+	mainMod .. " + grave",
+	hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/clipboard-menu.sh"),
+	{ submap_universal = true }
+)
+hl.bind(
+	mainMod .. " + P",
+	hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/power-profiles.sh"),
+	{ submap_universal = true }
+)
+hl.bind(
+	mainMod .. " + M",
+	hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/power-menu.sh"),
+	{ submap_universal = true }
+)
 hl.bind(mainMod .. " + H", hl.dsp.focus({ direction = "left" }))
 hl.bind(mainMod .. " + L", hl.dsp.focus({ direction = "right" }))
 hl.bind(mainMod .. " + K", hl.dsp.focus({ direction = "up" }))
@@ -54,12 +85,36 @@ hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
 -- Repeating media keys
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { repeating = true, submap_universal = true })
-hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), { repeating = true, submap_universal = true })
-hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { repeating = true, submap_universal = true })
-hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { repeating = true, submap_universal = true })
-hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%+"), { repeating = true, submap_universal = true })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%-"), { repeating = true, submap_universal = true })
+hl.bind(
+	"XF86AudioRaiseVolume",
+	hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"),
+	{ repeating = true, submap_universal = true }
+)
+hl.bind(
+	"XF86AudioLowerVolume",
+	hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),
+	{ repeating = true, submap_universal = true }
+)
+hl.bind(
+	"XF86AudioMute",
+	hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),
+	{ repeating = true, submap_universal = true }
+)
+hl.bind(
+	"XF86AudioMicMute",
+	hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),
+	{ repeating = true, submap_universal = true }
+)
+hl.bind(
+	"XF86MonBrightnessUp",
+	hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%+"),
+	{ repeating = true, submap_universal = true }
+)
+hl.bind(
+	"XF86MonBrightnessDown",
+	hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%-"),
+	{ repeating = true, submap_universal = true }
+)
 
 -- Locked media keys
 hl.bind("XF86AudioNext", hl.dsp.exec_cmd("playerctl next"), { locked = true, submap_universal = true })
@@ -76,7 +131,11 @@ end, { locked = true })
 hl.bind("switch:off:Lid Switch", hl.dsp.dpms({ action = "on" }), { locked = true })
 
 -- Helpers menu
-hl.bind(mainMod .. " + O", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/helpers-menu.sh"), { submap_universal = true })
+hl.bind(
+	mainMod .. " + O",
+	hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/helpers-menu.sh"),
+	{ submap_universal = true }
+)
 
 -- Modal overlay protection: block accidental SUPER+C closes & window/workspace binds while overlays open
 hl.define_submap("hyprvibe-overlay", function()
@@ -87,6 +146,7 @@ local overlay_namespaces = {
 	["hyprvibe-launcher"] = true,
 	["hyprvibe-settings"] = true,
 	["hyprvibe-polkit"] = true,
+	["hyprvibe-screensaver"] = true,
 }
 
 local function has_active_overlay_layer(excluding)
@@ -108,9 +168,12 @@ hl.on("layer.opened", function(layer)
 end)
 
 hl.on("layer.closed", function(layer)
-	if layer and overlay_namespaces[layer.namespace]
+	if
+		layer
+		and overlay_namespaces[layer.namespace]
 		and hl.get_current_submap() == "hyprvibe-overlay"
-		and not has_active_overlay_layer(layer) then
+		and not has_active_overlay_layer(layer)
+	then
 		hl.dispatch(hl.dsp.submap("reset"))
 	end
 end)

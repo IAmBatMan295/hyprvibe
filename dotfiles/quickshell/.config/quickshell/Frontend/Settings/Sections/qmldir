@@ -5,6 +5,7 @@ GlobalThemeSection 1.0 GlobalThemeSection.qml
 GlobalDisplaySection 1.0 GlobalDisplaySection.qml
 GlobalBarSection 1.0 GlobalBarSection.qml
 GlobalLauncherSection 1.0 GlobalLauncherSection.qml
+GlobalScreensaverSection 1.0 GlobalScreensaverSection.qml
 ThemeFontsSection 1.0 ThemeFontsSection.qml
 ThemeSurfacesSection 1.0 ThemeSurfacesSection.qml
 ThemeHyprlandSection 1.0 ThemeHyprlandSection.qml

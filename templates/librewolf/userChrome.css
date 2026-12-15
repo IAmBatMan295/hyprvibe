@@ -1,0 +1,644 @@
+@import "hyprvibe-tokens.css";
+
+/* HyprVibe minimal universal chrome for LibreWolf / Firefox Nova 161+ */
+:root,
+:root[uidensity="compact"],
+:root[uidensity="touch"],
+:root:is([theme-in-app], :not([lwtheme])),
+#navigator-toolbox,
+#TabsToolbar,
+#nav-bar,
+#PersonalToolbar,
+#urlbar,
+#searchbar,
+panel,
+menupopup,
+.toolbar-menupopup,
+moz-button,
+.searchmode-switcher {
+    /* Nova design-system surface & accent tokens */
+    --color-accent-primary: var(--hv-accent) !important;
+    --color-accent-primary-hover: color-mix(in srgb, var(--hv-accent) 85%, var(--hv-bright-fg)) !important;
+    --color-accent-primary-active: color-mix(in srgb, var(--hv-accent) 75%, var(--hv-fg)) !important;
+    --color-accent-primary-selected: var(--hv-accent) !important;
+    --focus-outline-color: var(--hv-accent) !important;
+
+    --background-color-canvas: var(--hv-bg) !important;
+    --background-color-box: var(--hv-dark-bg) !important;
+    --background-color-box-info: var(--hv-darker-bg) !important;
+    --text-color: var(--hv-fg) !important;
+    --text-color-deemphasized: var(--hv-muted) !important;
+    --link-color: color-mix(in srgb, var(--hv-fg) 68%, var(--hv-muted)) !important;
+    --border-color: color-mix(in srgb, var(--hv-muted) 48%, transparent) !important;
+    --border-color-deemphasized: color-mix(in srgb, var(--hv-muted) 32%, transparent) !important;
+    --border-color-interactive: color-mix(in srgb, var(--hv-muted) 65%, transparent) !important;
+
+    /* Nova radius scale + component radius overrides */
+    --border-radius-xsmall: var(--hv-small-radius) !important;
+    --border-radius-small: var(--hv-small-radius) !important;
+    --border-radius-medium: var(--hv-ctrl-radius) !important;
+    --border-radius-large: var(--hv-radius) !important;
+    --border-radius-xlarge: var(--hv-radius) !important;
+    --border-radius-circle: var(--hv-pill-radius) !important;
+    --window-border-radius: var(--hv-radius) !important;
+
+    --button-border-radius: var(--hv-ctrl-radius) !important;
+    --toolbarbutton-border-radius: var(--hv-ctrl-radius) !important;
+    --tab-border-radius: var(--hv-ctrl-radius) !important;
+    --urlbar-border-radius: var(--hv-ctrl-radius) !important;
+    --urlbarview-border-radius: var(--hv-ctrl-radius) !important;
+    --urlbarview-row-border-radius: var(--hv-small-radius) !important;
+    --urlbar-inner-border-radius: var(--hv-small-radius) !important;
+    --urlbar-background-border-radius: var(--hv-ctrl-radius) !important;
+    --popup-border-radius: var(--hv-radius) !important;
+    --panel-border-radius: var(--hv-radius) !important;
+    --panel-menuitem-border-radius: var(--hv-small-radius) !important;
+    --menuitem-border-radius: var(--hv-small-radius) !important;
+
+    /* Toolbox, toolbars & LWT */
+    --lwt-accent-color: var(--hv-dark-bg) !important;
+    --lwt-text-color: var(--hv-fg) !important;
+    --toolbox-bgcolor: var(--hv-dark-bg) !important;
+    --toolbox-background-color: var(--hv-dark-bg) !important;
+    --toolbox-bgcolor-inactive: var(--hv-darker-bg) !important;
+    --toolbox-background-color-inactive: var(--hv-darker-bg) !important;
+    --toolbox-background-gradient: none !important;
+    --toolbox-background-image: none !important;
+    --toolbox-text-color: var(--hv-fg) !important;
+    --toolbar-bgcolor: var(--hv-bg) !important;
+    --toolbar-background-color: var(--hv-bg) !important;
+    --toolbar-color: var(--hv-fg) !important;
+    --toolbar-text-color: var(--hv-fg) !important;
+    --chrome-content-separator-color: color-mix(in srgb, var(--hv-accent) 48%, var(--hv-muted)) !important;
+    --content-area-shadow: none !important;
+
+    /* Toolbar buttons */
+    --toolbarbutton-hover-background: color-mix(in srgb, var(--hv-fg) 10%, transparent) !important;
+    --toolbarbutton-active-background: color-mix(in srgb, var(--hv-selection) 65%, transparent) !important;
+    --toolbarbutton-background-color-hover: color-mix(in srgb, var(--hv-fg) 10%, transparent) !important;
+    --toolbarbutton-background-color-active: color-mix(in srgb, var(--hv-selection) 65%, transparent) !important;
+    --toolbarbutton-icon-fill: var(--hv-fg) !important;
+    --toolbarbutton-icon-fill-attention: var(--hv-accent) !important;
+
+    /* Tabs */
+    --tab-background-color: transparent !important;
+    --tab-background-color-hover: color-mix(in srgb, var(--hv-fg) 7%, transparent) !important;
+    --tab-background-color-selected: color-mix(in srgb, var(--hv-fg) 10%, var(--hv-light-bg)) !important;
+    --tab-selected-bgcolor: color-mix(in srgb, var(--hv-fg) 10%, var(--hv-light-bg)) !important;
+    --tab-text-color: var(--hv-muted) !important;
+    --tab-text-color-hover: var(--hv-fg) !important;
+    --tab-text-color-selected: var(--hv-bright-fg) !important;
+    --tab-selected-textcolor: var(--hv-bright-fg) !important;
+    --tab-color-selected: var(--hv-bright-fg) !important;
+    --tab-hover-background-color: color-mix(in srgb, var(--hv-fg) 7%, transparent) !important;
+    --tab-border-color-accent: none !important;
+    --tab-icon-fill-loading: var(--hv-accent) !important;
+    --tab-min-height: 28px !important;
+    --tab-margin-block: 4px !important;
+
+    /* URL Bar & Suggestions Popover (clean 1px border consistency matching #appMenu-popup) */
+    --urlbar-background-color: var(--hv-darker-bg) !important;
+    --urlbar-background-color-focus: var(--hv-dark-bg) !important;
+    --urlbar-background-overhang-open: 0px !important;
+    --urlbar-background-border: 1px solid color-mix(in srgb, var(--hv-muted) 42%, transparent) !important;
+    --urlbar-background-border-focused: 1px solid color-mix(in srgb, var(--hv-accent) 75%, transparent) !important;
+    --urlbar-background-border-open: 1px solid color-mix(in srgb, var(--hv-accent) 75%, transparent) !important;
+    --urlbar-background-box-shadow-open: none !important;
+    --urlbar-input-container-outline-open: none !important;
+    --urlbar-input-container-outline-open-focused: none !important;
+    --toolbar-field-background-color: var(--hv-darker-bg) !important;
+    --toolbar-field-background-color-focus: var(--hv-dark-bg) !important;
+    --toolbar-field-color: var(--hv-fg) !important;
+    --toolbar-field-text-color: var(--hv-fg) !important;
+    --toolbar-field-focus-color: var(--hv-bright-fg) !important;
+    --toolbar-field-text-color-focus: var(--hv-bright-fg) !important;
+    --toolbar-field-border-color: color-mix(in srgb, var(--hv-muted) 42%, transparent) !important;
+    --toolbar-field-border-color-focus: color-mix(in srgb, var(--hv-accent) 75%, transparent) !important;
+
+    --urlbar-box-bgcolor: var(--hv-darker-bg) !important;
+    --urlbar-box-background-color: var(--hv-darker-bg) !important;
+    --urlbar-box-background-color-hover: color-mix(in srgb, var(--hv-selection) 48%, transparent) !important;
+    --urlbar-box-background-color-active: var(--hv-selection) !important;
+    --urlbar-box-background-color-focus: var(--hv-darker-bg) !important;
+    --urlbar-box-text-color: var(--hv-fg) !important;
+
+    --urlbarView-background: var(--hv-dark-bg) !important;
+    --urlbarView-hover-background: color-mix(in srgb, var(--hv-selection) 52%, transparent) !important;
+    --urlbarView-highlight-background: var(--hv-selection) !important;
+    --urlbarView-highlight-color: var(--hv-bright-fg) !important;
+    --urlbarview-background-color-hover: color-mix(in srgb, var(--hv-selection) 52%, transparent) !important;
+    --urlbarview-background-color-selected: var(--hv-selection) !important;
+    --urlbarview-text-color-selected: var(--hv-bright-fg) !important;
+    --urlbarview-text-color-secondary: color-mix(in srgb, var(--hv-fg) 68%, var(--hv-muted)) !important;
+    --urlbarview-text-color-action: var(--hv-accent) !important;
+    --urlbarview-separator-color: color-mix(in srgb, var(--hv-muted) 40%, transparent) !important;
+
+    /* Panels (#appMenu-popup) & Context Menus: sleek 1px borders, subtle separators */
+    --popup-background-color: var(--hv-dark-bg) !important;
+    --popup-text-color: var(--hv-fg) !important;
+    --popup-border-color: color-mix(in srgb, var(--hv-accent) 52%, var(--hv-muted)) !important;
+    --popup-box-shadow: none !important;
+    --panel-background-color: var(--hv-dark-bg) !important;
+    --panel-text-color: var(--hv-fg) !important;
+    --panel-border-color: color-mix(in srgb, var(--hv-accent) 52%, var(--hv-muted)) !important;
+    --panel-separator-color: color-mix(in srgb, var(--hv-muted) 38%, transparent) !important;
+    --panel-box-shadow: none !important;
+    --panel-box-shadow-margin: 0px !important;
+    --dialog-border-color: color-mix(in srgb, var(--hv-accent) 70%, transparent) !important;
+
+    --button-border-color: color-mix(in srgb, var(--hv-muted) 65%, transparent) !important;
+    --button-background-color: color-mix(in srgb, var(--hv-fg) 6%, transparent) !important;
+    --button-background-color-hover: color-mix(in srgb, var(--hv-selection) 55%, transparent) !important;
+    --button-background-color-active: var(--hv-selection) !important;
+    --button-background-color-primary: var(--hv-accent) !important;
+    --button-text-color-primary: var(--hv-on-accent) !important;
+    --button-background-color-menu: transparent !important;
+    --button-background-color-menu-hover: color-mix(in srgb, var(--hv-selection) 55%, transparent) !important;
+    --button-background-color-menu-active: var(--hv-selection) !important;
+    --button-text-color-menu: var(--hv-fg) !important;
+    --button-text-color-menu-hover: var(--hv-bright-fg) !important;
+    --button-text-color-menu-active: var(--hv-bright-fg) !important;
+
+    scrollbar-color: color-mix(in srgb, var(--hv-muted) 65%, transparent) transparent !important;
+}
+
+/* Override font: menu and font: message-box shorthand rules across chrome */
+:root,
+:root *,
+panel,
+panel *,
+menupopup,
+menupopup *,
+tooltip,
+.tab-label,
+.tab-text,
+.toolbarbutton-text,
+.urlbarView-row * {
+    font-family: var(--hv-font-ui) !important;
+}
+
+#statuspanel-label,
+#urlbar-zoom-button {
+    font-family: var(--hv-font-mono) !important;
+}
+
+#navigator-toolbox {
+    background-color: var(--hv-dark-bg) !important;
+    background-image: none !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--hv-accent) 48%, var(--hv-muted)) !important;
+    box-shadow: none !important;
+}
+
+:root #TabsToolbar {
+    background-color: var(--hv-dark-bg) !important;
+    padding-inline: 2px !important;
+    padding-block: 0 !important;
+}
+
+#nav-bar {
+    background-color: var(--hv-bg) !important;
+    border-top: none !important;
+    padding-inline: 6px !important;
+    padding-block: 2px !important;
+}
+
+#PersonalToolbar {
+    background-color: var(--hv-bg) !important;
+    border-top: 1px solid color-mix(in srgb, var(--hv-muted) 32%, transparent) !important;
+    padding-inline: 6px !important;
+}
+
+/* Pure-CSS toolbar separators (`//` glyph; set `content: ""` and `min-width: 10px` for pure blank space) */
+#PersonalToolbar toolbarseparator,
+#nav-bar toolbarseparator,
+#TabsToolbar toolbarseparator {
+    appearance: none !important;
+    padding: 0 5px !important;
+    margin: 0 !important;
+    min-width: 0 !important;
+    border: none !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+}
+
+#PersonalToolbar toolbarseparator::before,
+#nav-bar toolbarseparator::before,
+#TabsToolbar toolbarseparator::before {
+    content: "//" !important;
+    flex: 0 0 auto !important;
+    border: none !important;
+    font-family: var(--hv-font-mono) !important;
+    font-size: 11px !important;
+    line-height: 1 !important;
+    color: color-mix(in srgb, var(--hv-muted) 72%, transparent) !important;
+}
+
+/* Minimal tab strip alignment + sharp titlebar & toolbar controls */
+.titlebar-spacer[type="pre-tabs"],
+.titlebar-spacer[type="post-tabs"] {
+    display: none !important;
+}
+
+#TabsToolbar .titlebar-buttonbox-container {
+    margin-inline-end: 2px !important;
+    gap: 4px !important;
+}
+
+.titlebar-button,
+.titlebar-button > .toolbarbutton-icon,
+.toolbarbutton-1,
+.toolbarbutton-1 > .toolbarbutton-icon,
+.toolbarbutton-1 > .toolbarbutton-badge-stack {
+    border-radius: var(--hv-ctrl-radius) !important;
+}
+
+.titlebar-close:hover > .toolbarbutton-icon {
+    background-color: var(--hv-red) !important;
+    color: var(--hv-bright-fg) !important;
+}
+
+/* Equal thin 1px muted border for inactive tabs; alpha-elevated bg + crisp 1px accent border for active tab */
+.tabbrowser-tab {
+    color: var(--hv-muted) !important;
+    padding-block: 0 !important;
+    padding-inline: 0 !important;
+}
+
+.tabbrowser-tab:hover:not([selected]) {
+    color: var(--hv-fg) !important;
+}
+
+.tabbrowser-tab[selected] {
+    color: var(--hv-bright-fg) !important;
+}
+
+.tabbrowser-tab .tab-background {
+    box-sizing: border-box !important;
+    border-radius: var(--hv-ctrl-radius) !important;
+    outline: none !important;
+    box-shadow: none !important;
+    background-image: none !important;
+    background-clip: padding-box !important;
+    background-color: transparent !important;
+    border: 1px solid color-mix(in srgb, var(--hv-muted) 28%, transparent) !important;
+    transition: background-color 120ms ease, border-color 120ms ease !important;
+}
+
+.tabbrowser-tab:hover > .tab-stack > .tab-background:not([selected]) {
+    background-color: color-mix(in srgb, var(--hv-fg) 6%, transparent) !important;
+    border: 1px solid color-mix(in srgb, var(--hv-muted) 52%, transparent) !important;
+}
+
+.tabbrowser-tab[selected] > .tab-stack > .tab-background,
+.tabbrowser-tab[selected] .tab-background {
+    background-color: color-mix(in srgb, var(--hv-fg) 10%, var(--hv-light-bg)) !important;
+    background-image: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    border: 1px solid color-mix(in srgb, var(--hv-accent) 68%, transparent) !important;
+}
+
+/* Horizontal tab spacing: exact 4px left/top/bottom outer edge & 4px inter-tab rhythm */
+#tabbrowser-tabs[orient="horizontal"] {
+    --tab-margin-overflow-clip: 0px !important;
+    --tab-margin-block: 4px !important;
+    padding-inline: 0 !important;
+    margin-inline: 0 !important;
+}
+
+#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab {
+    padding-inline: 0 !important;
+}
+
+#tabbrowser-tabs[orient="horizontal"] .tab-background {
+    margin-block: 4px !important;
+    margin-inline: 2px !important;
+    min-height: 28px !important;
+}
+
+#tabbrowser-tabs[orient="horizontal"] #tabs-newtab-button,
+#TabsToolbar #new-tab-button {
+    margin-block: 4px !important;
+    margin-inline: 2px !important;
+}
+
+/* Vertical tabs: uniform 6px top padding (4px container + 2px tab) matching 6px side margins */
+#tabbrowser-tabs[orient="vertical"] {
+    padding-block: 4px !important;
+}
+
+#tabbrowser-tabs[orient="vertical"]:not([expanded]) {
+    --tab-collapsed-background-width: 30px !important;
+    --tab-min-height: 30px !important;
+    padding-inline: 0 !important;
+}
+
+#tabbrowser-tabs[orient="vertical"]:not([expanded]) .tabbrowser-tab {
+    width: 100% !important;
+    padding-block: 2px !important;
+    padding-inline: 0 !important;
+    margin-inline: 0 !important;
+    justify-content: center !important;
+}
+
+#tabbrowser-tabs[orient="vertical"]:not([expanded]) .tab-background {
+    width: 30px !important;
+    min-height: 30px !important;
+    margin-block: 0 !important;
+    margin-inline: auto !important;
+}
+
+#tabbrowser-tabs[orient="vertical"]:not([expanded]) .tab-content {
+    width: 30px !important;
+    min-width: 30px !important;
+    margin-inline: auto !important;
+    padding-inline: 0 !important;
+    justify-content: center !important;
+    align-items: center !important;
+}
+
+#tabbrowser-tabs[orient="vertical"]:not([expanded]) .tab-icon-stack {
+    margin-inline: auto !important;
+}
+
+#tabbrowser-tabs[orient="vertical"]:not([expanded]) #tabs-newtab-button,
+#tabbrowser-tabs[orient="vertical"]:not([expanded]) #vertical-tabs-newtab-button {
+    width: 30px !important;
+    height: 30px !important;
+    margin-inline: auto !important;
+    padding: 0 !important;
+    justify-content: center !important;
+}
+
+#tabbrowser-tabs[orient="vertical"][expanded] .tabbrowser-tab {
+    padding-block: 2px !important;
+}
+
+#tabbrowser-tabs[orient="vertical"][expanded] .tab-background {
+    width: auto !important;
+    margin-block: 0 !important;
+    margin-inline: 6px !important;
+    min-height: 30px !important;
+}
+
+#tabbrowser-tabs[orient="vertical"][expanded] .tab-content {
+    padding-inline: 8px !important;
+}
+
+#tabbrowser-tabs[orient="vertical"][expanded] #tabs-newtab-button,
+#tabbrowser-tabs[orient="vertical"][expanded] #vertical-tabs-newtab-button {
+    margin-inline: 6px !important;
+    padding-inline: 8px !important;
+}
+
+.tab-close-button,
+.tab-audio-button {
+    border-radius: var(--hv-small-radius) !important;
+}
+
+.tabbrowser-tab:not([pinned]):not(:is([selected], :hover)) .tab-close-button {
+    opacity: 0 !important;
+    width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+}
+
+/* URL Bar & Nova Suggestions Popover */
+#urlbar,
+#urlbar-background,
+.urlbar-background,
+.urlbar-input-container,
+#searchbar,
+.searchbar-textbox,
+#urlbar[focused] > .urlbar-background,
+#urlbar[open] > .urlbar-background,
+#urlbar[popover-open] > .urlbar-background,
+#urlbar[focused] > #urlbar-background,
+#urlbar[open] > #urlbar-background {
+    border-radius: var(--hv-ctrl-radius) !important;
+    box-shadow: none !important;
+}
+
+.urlbar-input-container {
+    padding-inline: 6px !important;
+    column-gap: 6px !important;
+}
+
+.urlbar-background,
+#urlbar-background,
+#searchbar {
+    background-color: var(--hv-darker-bg) !important;
+    border: 1px solid color-mix(in srgb, var(--hv-muted) 42%, transparent) !important;
+}
+
+#urlbar[focused] > .urlbar-background,
+#urlbar[focused] > #urlbar-background,
+#searchbar:focus-within {
+    border: 1px solid color-mix(in srgb, var(--hv-accent) 75%, transparent) !important;
+    box-shadow: none !important;
+}
+
+#urlbar[popover-open] > .urlbar-background,
+#urlbar[open] > .urlbar-background,
+#urlbar[open] > #urlbar-background {
+    background-color: var(--hv-dark-bg) !important;
+    border: 1px solid color-mix(in srgb, var(--hv-accent) 75%, transparent) !important;
+    border-end-start-radius: 0 !important;
+    border-end-end-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+.urlbar-page-action,
+#urlbar-zoom-button,
+#urlbar-search-mode-indicator,
+#urlbar-search-mode-indicator-close,
+.searchmode-switcher-close,
+#translations-button-locale,
+#tracking-protection-icon-container,
+#identity-box,
+.identity-box-button,
+#urlbar-revert-button-container,
+.urlbar-go-button,
+.search-go-button,
+moz-button.searchmode-switcher,
+.searchmode-switcher,
+.searchmode-switcher::part(button) {
+    --button-border-radius: var(--hv-small-radius) !important;
+    border-radius: var(--hv-small-radius) !important;
+}
+
+#urlbar-input,
+.urlbar-input,
+#urlbar-scheme,
+.searchbar-textbox {
+    color: var(--hv-bright-fg) !important;
+}
+
+.urlbarView {
+    background-color: transparent !important;
+    padding-block-start: 0 !important;
+}
+
+.urlbarView-body-outer,
+.urlbarView-body-inner {
+    background-color: transparent !important;
+}
+
+.urlbarView-background {
+    background-color: var(--hv-dark-bg) !important;
+    border: 1px solid color-mix(in srgb, var(--hv-accent) 75%, transparent) !important;
+    border-top-width: 0px !important;
+    border-radius: var(--hv-ctrl-radius) !important;
+    border-start-start-radius: 0 !important;
+    border-start-end-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+.urlbarView-results {
+    border-top: 1px solid color-mix(in srgb, var(--hv-muted) 38%, transparent) !important;
+    margin-inline: 6px !important;
+    padding-block: 6px !important;
+}
+
+.urlbarView-row,
+.urlbarView-button,
+.urlbarView-action-btn {
+    border-radius: var(--hv-small-radius) !important;
+}
+
+.urlbarView-row {
+    border: 1px solid transparent !important;
+}
+
+.urlbarView-title {
+    color: var(--hv-fg) !important;
+}
+
+.urlbarView-url {
+    color: color-mix(in srgb, var(--hv-fg) 68%, var(--hv-muted)) !important;
+}
+
+.urlbarView-title-separator::before {
+    color: var(--hv-muted) !important;
+}
+
+.urlbarView-action {
+    color: var(--hv-accent) !important;
+}
+
+.urlbarView-row[row-selectable]:not([selected]):hover {
+    background-color: color-mix(in srgb, var(--hv-selection) 52%, transparent) !important;
+    border-color: color-mix(in srgb, var(--hv-accent) 50%, transparent) !important;
+}
+
+.urlbarView-row[selected] {
+    background-color: var(--hv-selection) !important;
+    border-color: color-mix(in srgb, var(--hv-accent) 75%, transparent) !important;
+    color: var(--hv-bright-fg) !important;
+}
+
+.urlbarView-row:is([selected], :hover) :is(.urlbarView-title, .urlbarView-url, .urlbarView-explanation, .urlbarView-action) {
+    color: var(--hv-bright-fg) !important;
+}
+
+#urlbar .search-one-offs {
+    background-color: var(--hv-darker-bg) !important;
+    border-top: 1px solid color-mix(in srgb, var(--hv-muted) 38%, transparent) !important;
+}
+
+/* Panels (#appMenu-popup, etc.) & Context Menus: draw single border cleanly via ::part(content) */
+menupopup,
+menu > menupopup {
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+
+:is(menupopup, panel)::part(content) {
+    background-color: var(--hv-dark-bg) !important;
+    color: var(--hv-fg) !important;
+    border: 1px solid color-mix(in srgb, var(--hv-accent) 52%, var(--hv-muted)) !important;
+    border-radius: var(--hv-radius) !important;
+    box-shadow: none !important;
+}
+
+panelview,
+.panel-subview-body {
+    background-color: transparent !important;
+    color: var(--hv-fg) !important;
+}
+
+.subview-subheader,
+panelview .toolbarbutton-1,
+.subviewbutton,
+.widget-overflow-list .toolbarbutton-1,
+menu,
+menuitem {
+    border-radius: var(--hv-small-radius) !important;
+}
+
+menuitem[_moz-menuactive="true"],
+menu[_moz-menuactive="true"],
+.subviewbutton:hover,
+toolbarbutton.bookmark-item:hover {
+    background-color: color-mix(in srgb, var(--hv-selection) 65%, transparent) !important;
+    color: var(--hv-bright-fg) !important;
+}
+
+#tab-preview-panel,
+#tab-note-preview-panel {
+    --panel-box-shadow-margin: 0px !important;
+    --panel-padding: 8px 10px !important;
+    --panel-border-radius: var(--hv-small-radius) !important;
+    margin: 0 !important;
+}
+
+#tab-preview-panel::part(content),
+#tab-note-preview-panel::part(content) {
+    border-radius: var(--hv-small-radius) !important;
+    margin: 0 !important;
+}
+
+#tab-preview-panel .tab-preview-content-main,
+#tab-preview-panel .tab-preview-content-interactive:not(:empty) {
+    padding: 0 !important;
+    gap: 6px !important;
+}
+
+#tab-preview-panel .tab-preview-text-container {
+    margin: 0 !important;
+}
+
+tooltip {
+    --panel-box-shadow-margin: 0px !important;
+    margin: 0 !important;
+    padding: 4px 8px !important;
+    background-color: var(--hv-dark-bg) !important;
+    color: var(--hv-fg) !important;
+    border: 1px solid color-mix(in srgb, var(--hv-accent) 48%, transparent) !important;
+    border-radius: var(--hv-small-radius) !important;
+}
+
+findbar {
+    background-color: var(--hv-dark-bg) !important;
+    color: var(--hv-fg) !important;
+    border-top: 1px solid color-mix(in srgb, var(--hv-accent) 48%, transparent) !important;
+}
+
+#sidebar-box,
+#sidebar-header,
+#sidebar-main,
+#sidebar-splitter {
+    background-color: var(--hv-dark-bg) !important;
+    color: var(--hv-fg) !important;
+    border-color: color-mix(in srgb, var(--hv-muted) 35%, transparent) !important;
+}
+
+#statuspanel-label {
+    background-color: var(--hv-dark-bg) !important;
+    color: var(--hv-fg) !important;
+    border: 1px solid color-mix(in srgb, var(--hv-accent) 48%, transparent) !important;
+    border-radius: var(--hv-small-radius) !important;
+}

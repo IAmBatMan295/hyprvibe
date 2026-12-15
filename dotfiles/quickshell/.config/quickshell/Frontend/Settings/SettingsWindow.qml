@@ -43,7 +43,8 @@ Item {
         { id: "global_theme", label: "Theme", icon: "", fullTitle: "GLOBAL / Theme" },
         { id: "global_display", label: "Display & Input", icon: "󰍽", fullTitle: "GLOBAL / Display & Input" },
         { id: "global_bar", label: "Bar Layout", icon: "󰕮", fullTitle: "GLOBAL / Bar Layout" },
-        { id: "global_launcher", label: "Launcher", icon: "", fullTitle: "GLOBAL / Launcher" }
+        { id: "global_launcher", label: "Launcher", icon: "", fullTitle: "GLOBAL / Launcher" },
+        { id: "global_screensaver", label: "Screensaver", icon: "󰍹", fullTitle: "GLOBAL / Screensaver" }
       ]
     },
     {
@@ -493,6 +494,7 @@ Item {
                           case "global_display": return "Sections/GlobalDisplaySection.qml"
                           case "global_bar": return "Sections/GlobalBarSection.qml"
                           case "global_launcher": return "Sections/GlobalLauncherSection.qml"
+                          case "global_screensaver": return "Sections/GlobalScreensaverSection.qml"
                           case "theme_fonts": return "Sections/ThemeFontsSection.qml"
                           case "theme_surfaces": return "Sections/ThemeSurfacesSection.qml"
                           case "theme_hyprland": return "Sections/ThemeHyprlandSection.qml"

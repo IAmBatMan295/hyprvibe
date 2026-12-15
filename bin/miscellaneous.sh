@@ -93,11 +93,11 @@ enable_services() {
     local -a global_services=(
         "NetworkManager.service"
         "sddm.service"
-        "preload.service"
         "bluetooth.service"
     )
 
     local -a user_services=(
+        "aria2.service"
         "mpd.service"
         "mpDris2.service"
         "wireplumber.service"
@@ -446,33 +446,6 @@ configure_gsettings() {
     log_success "GSettings done"
 }
 
-install_madsnake() {
-    log_phase "Install madsnake screensaver"
-
-    local madsnake_dir="${USER_HOME}/madsnake"
-    if [[ ! -d "$madsnake_dir" ]]; then
-        log_info "Cloning madsnake repo to $madsnake_dir"
-        if ! git clone https://github.com/IAmBatMan295/madsnake.git "$madsnake_dir"; then
-            log_error "Failed to clone madsnake repository"
-            return 1
-        fi
-    else
-        log_info "madsnake repo already exists at $madsnake_dir, pulling latest"
-        if ! git -C "$madsnake_dir" pull; then
-            log_error "Failed to update madsnake repository"
-            return 1
-        fi
-    fi
-
-    log_info "Running madsnake install.sh"
-    if ! (cd "$madsnake_dir" && bash install.sh); then
-        log_error "madsnake install.sh failed"
-        return 1
-    fi
-
-    log_success "madsnake install complete"
-}
-
 show_usage() {
     cat <<EOF
 Usage: $(basename "$0") [OPTIONS]
@@ -486,7 +459,6 @@ Options:
   --plymouth     Install Plymouth glitch theme and rebuild initramfs
   --flatpak      Configure Flatpak theme overrides
   --gsettings    Configure dark color-scheme and terminal in gsettings
-  --madsnake     Install or update madsnake screensaver
   --services     Enable system and user services, Wi-Fi powersave, firewall
   -h, --help     Show this help message
 EOF
@@ -500,7 +472,6 @@ main() {
     local run_plymouth=false
     local run_flatpak=false
     local run_gsettings=false
-    local run_madsnake=false
     local run_services=false
 
     if (( $# == 0 )); then
@@ -529,10 +500,6 @@ main() {
                 run_gsettings=true
                 shift
                 ;;
-            --madsnake)
-                run_madsnake=true
-                shift
-                ;;
             --services)
                 run_services=true
                 shift
@@ -554,7 +521,6 @@ main() {
         run_plymouth=true
         run_flatpak=true
         run_gsettings=true
-        run_madsnake=true
         run_services=true
     fi
 
@@ -580,9 +546,6 @@ main() {
     fi
     if [[ "$run_all" == "true" ]]; then
         ensure_tmux_tpm
-    fi
-    if [[ "$run_madsnake" == "true" ]]; then
-        install_madsnake
     fi
     if [[ "$run_services" == "true" ]]; then
         enable_services
