@@ -318,9 +318,14 @@ echo "  Opening directory picker for destination..."
 # ------------------------------------------------------------------------------
 # Destination Directory Picker (Zenity Directory)
 # ------------------------------------------------------------------------------
+DEFAULT_DEST="$HOME/Pictures/Wallpapers/"
+if [[ -n "${SELECTED_SLUG:-}" ]]; then
+    mkdir -p "$HOME/Pictures/Wallpapers/${SELECTED_SLUG}" 2>/dev/null || true
+    DEFAULT_DEST="$HOME/Pictures/Wallpapers/${SELECTED_SLUG}/"
+fi
 DEST_DIR=$(zenity --file-selection --directory \
     --title="Wallpaper Theming - Select Target Directory" \
-    --filename="$HOME/Pictures/" \
+    --filename="$DEFAULT_DEST" \
     2>/dev/null || true)
 
 if [[ -z "$DEST_DIR" ]]; then

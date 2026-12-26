@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 
 # ---- CONFIG ----
-WALL_DIR="${WALL_DIR:-$HOME/Pictures/Current-Wallpapers}"
+# Option B Union Read (zero symlinks):
+# Scans BOTH the active theme's built-in backgrounds/ AND ~/Pictures/Wallpapers/<theme>/.
+# If WALL_DIR is explicitly set in the environment, scans only WALL_DIR (legacy/test override).
+WALL_ROOT="${WALL_ROOT:-$HOME/Pictures/Wallpapers}"
+STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/hyprvibe"
+CURRENT_STATE_DIR="${STATE_DIR:-${STATE_ROOT}/current}"
 INTERVAL="${WALLPAPER_INTERVAL:-120}"
-STATE_FILE="$HOME/.local/state/hyprvibe/current_wallpaper"
+STATE_FILE="${STATE_ROOT}/current_wallpaper"
 _RUN_DIR="${XDG_RUNTIME_DIR:-/tmp/hyprvibe-${UID}}"
 mkdir -p -m 700 "$_RUN_DIR" 2>/dev/null || true
 LOCK_FILE="${_RUN_DIR}/hyprvibe-wallpaper-changer.lock"
@@ -61,8 +66,51 @@ get_current_fps() {
   fi
 }
 
+get_active_theme_bg_hex() {
+  local colors_file="${CURRENT_STATE_DIR}/colors.toml"
+  local hex=""
+  if [[ -r "$colors_file" ]]; then
+    hex="$(sed -nE 's/^[[:space:]]*background[[:space:]]*=[[:space:]]*"?#?([0-9a-fA-F]{6})"?.*$/\1/p' "$colors_file" | head -n 1 || true)"
+  fi
+  printf '%s\n' "${hex:-000000}"
+}
+
+resolve_wallpaper_sources() {
+  local -n out_dirs="$1"
+  out_dirs=()
+
+  if [[ -n "${WALL_DIR:-}" ]]; then
+    [[ -d "$WALL_DIR" ]] && out_dirs+=("$WALL_DIR")
+    return 0
+  fi
+
+  local theme_name=""
+  if [[ -r "${CURRENT_STATE_DIR}/theme.name" ]]; then
+    theme_name="$(<"${CURRENT_STATE_DIR}/theme.name")"
+    theme_name="${theme_name//[[:space:]]/}"
+  fi
+
+  # 1. Built-in / theme-bundled default backgrounds
+  if [[ -d "${CURRENT_STATE_DIR}/theme/backgrounds" ]]; then
+    out_dirs+=("${CURRENT_STATE_DIR}/theme/backgrounds")
+  fi
+
+  # 2. User per-theme wallpapers directory (~/Pictures/Wallpapers/<theme>/)
+  if [[ -n "$theme_name" && -d "${WALL_ROOT}/${theme_name}" ]]; then
+    out_dirs+=("${WALL_ROOT}/${theme_name}")
+  fi
+}
+
 refill_deck() {
-  readarray -d '' -t DECK < <(find -L "$WALL_DIR" -maxdepth 1 -type f \( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.webp" \) -print0 2>/dev/null | shuf -z)
+  local -a src_dirs=()
+  resolve_wallpaper_sources src_dirs
+  DECK=()
+
+  if (( ${#src_dirs[@]} == 0 )); then
+    return
+  fi
+
+  readarray -d '' -t DECK < <(find -L "${src_dirs[@]}" -maxdepth 1 -type f \( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.webp" \) -print0 2>/dev/null | shuf -z)
 
   local count=${#DECK[@]}
   if (( count == 0 )); then
@@ -113,10 +161,6 @@ change_wallpaper() {
     return
   fi
 
-  if [[ ! -d "$WALL_DIR" ]]; then
-    return
-  fi
-
   # Refill and shuffle deck when empty
   if (( ${#DECK[@]} == 0 )); then
     refill_deck
@@ -124,6 +168,16 @@ change_wallpaper() {
 
   local count=${#DECK[@]}
   if (( count == 0 )); then
+    # Theme has zero wallpapers: clear screen cleanly to active theme background color
+    local bg_hex solid_marker
+    bg_hex="$(get_active_theme_bg_hex)"
+    solid_marker="solid:${bg_hex}"
+    if [[ "$LAST_WALL" != "$solid_marker" ]]; then
+      ensure_daemon
+      awww clear "$bg_hex" 200>&- >/dev/null 2>&1 || true
+      LAST_WALL="$solid_marker"
+      echo "$solid_marker" > "$STATE_FILE" 2>/dev/null || true
+    fi
     return
   fi
 

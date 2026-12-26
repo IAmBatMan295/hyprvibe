@@ -722,6 +722,11 @@ main() {
         run_tpm=true
     fi
 
+    # Non-destructively ensure ~/Pictures/Wallpapers/<theme> exists for every discovered theme
+    if [[ -x "${SCRIPT_DIR}/hyprvibe-theme" ]]; then
+        USER_HOME="$USER_HOME" "${SCRIPT_DIR}/hyprvibe-theme" sync-wallpapers 2>/dev/null || true
+    fi
+
     if [[ "$run_plymouth" == "true" || "$run_services" == "true" ]]; then
         log_info "Validating sudo credentials for miscellaneous tasks..."
         if ! sudo -v; then

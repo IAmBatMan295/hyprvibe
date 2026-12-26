@@ -149,7 +149,10 @@ _default_hyprvibe_repo_root() {
 
 get_active_monitor_scale() {
     local repo_root="${1:-$(_default_hyprvibe_repo_root)}"
-    local user_monitors="${repo_root}/dotfiles/hypr/.config/hypr/config/monitors.lua"
+    local user_monitors="${USER_MONITORS_FILE:-${HOME}/.config/hyprvibe/monitors.lua}"
+    if [[ ! -f "$user_monitors" && -f "${repo_root}/dotfiles/hypr/.config/hypr/config/monitors.lua" ]]; then
+        user_monitors="${repo_root}/dotfiles/hypr/.config/hypr/config/monitors.lua"
+    fi
     if [[ ! -f "$user_monitors" && -f "${HOME}/.config/hypr/config/monitors.lua" ]]; then
         user_monitors="${HOME}/.config/hypr/config/monitors.lua"
     fi
@@ -172,7 +175,9 @@ get_active_monitor_scale() {
 
 ensure_monitors_config() {
     local repo_root="${1:-$(_default_hyprvibe_repo_root)}"
-    local target_file="${repo_root}/dotfiles/hypr/.config/hypr/config/monitors.lua"
+    # Write per-machine auto-detected monitors outside the git repo so third-party
+    # users' working trees stay clean for `git pull --rebase`.
+    local target_file="${USER_MONITORS_FILE:-${HOME}/.config/hyprvibe/monitors.lua}"
     local template_file="${repo_root}/templates/hypr/monitors.lua.template"
 
     mkdir -p "$(dirname "$target_file")"

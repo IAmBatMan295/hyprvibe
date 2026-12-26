@@ -59,6 +59,7 @@ Commands:
   get <color_key>      Print resolved color value for active theme
   set <theme_name>     Apply specified theme across all components
   sync-appearance      Sync dynamic GTK & Dunst corner radius and fonts
+  sync-wallpapers      Ensure ~/Pictures/Wallpapers/<theme> directories exist for all themes
   help                 Show this help message
 EOF
 }
@@ -997,6 +998,16 @@ _get_hypr_rounding() {
     printf '%s' "$_HYPR_ROUNDING_VAL"
 }
 
+sync_wallpaper_dirs() {
+    local wall_root="${USER_HOME:-$HOME}/Pictures/Wallpapers"
+    mkdir -p "$wall_root" 2>/dev/null || return 0
+    local tname
+    while IFS= read -r tname; do
+        [[ -n "$tname" ]] || continue
+        mkdir -p "${wall_root}/${tname}" 2>/dev/null || true
+    done < <(cmd_list)
+}
+
 cmd_set() {
     local requested_name="${1:-}"
     if [[ -z "$requested_name" ]]; then
@@ -1050,34 +1061,25 @@ cmd_set() {
     mv -f "$tmp_name" "${STATE_DIR}/theme.name"
     ln -sfn "$target_dir" "${STATE_DIR}/theme"
 
-    # Sync theme backgrounds as symlinks to ~/Pictures/Current-Wallpapers;
-    # signal wallpaper-changer.sh only AFTER Hyprland/Quickshell/Dunst reloads finish
-    # so hyprctl reload doesn't stall awww-daemon's transition mid-animation.
-    local wall_dir="${USER_HOME:-$HOME}/Pictures/Current-Wallpapers"
+    # Option B Union Read: ensure ~/Pictures/Wallpapers/<theme> directories exist
+    # (zero symlinks; built-in defaults stay in themes/<name>/backgrounds, user images live in ~/Pictures/Wallpapers/<name>)
+    sync_wallpaper_dirs
+    local wall_root="${USER_HOME:-$HOME}/Pictures/Wallpapers"
+    local user_wall_dir="${wall_root}/${theme_name}"
     local -a _theme_bgs=()
+    shopt -s nullglob
     if [[ -d "${target_dir}/backgrounds" ]]; then
-        shopt -s nullglob
-        _theme_bgs=("${target_dir}/backgrounds"/*.{jpg,jpeg,png,webp})
-        shopt -u nullglob
-        if (( ${#_theme_bgs[@]} > 0 )); then
-            mkdir -p "$wall_dir"
-            find "$wall_dir" -maxdepth 1 \( -type f -o -type l \) -delete
-            local bg
-            for bg in "${_theme_bgs[@]}"; do
-                ln -sfn "$bg" "${wall_dir}/$(basename "$bg")"
-            done
-        fi
+        _theme_bgs+=("${target_dir}/backgrounds"/*.{jpg,jpeg,png,webp})
     fi
+    if [[ -d "$user_wall_dir" ]]; then
+        _theme_bgs+=("${user_wall_dir}"/*.{jpg,jpeg,png,webp})
+    fi
+    shopt -u nullglob
 
-    # Sync SDDM theme background and colors (preserving actual image extension)
+    # Sync SDDM theme background and colors from the combined union list
     local sddm_bg=""
-    if [[ -d "${target_dir}/backgrounds" ]]; then
-        shopt -s nullglob
-        local sddm_bgs=("${target_dir}/backgrounds"/*.{jpg,jpeg,png,webp})
-        shopt -u nullglob
-        if (( ${#sddm_bgs[@]} > 0 )); then
-            sddm_bg="${sddm_bgs[$((RANDOM % ${#sddm_bgs[@]}))]}"
-        fi
+    if (( ${#_theme_bgs[@]} > 0 )); then
+        sddm_bg="${_theme_bgs[$((RANDOM % ${#_theme_bgs[@]}))]}"
     fi
 
     # Run independent desktop reloads in parallel (keep Hyprland reload ahead of rounding-dependent syncs)
@@ -1132,55 +1134,59 @@ cmd_set() {
         wait "$_wp" 2>/dev/null || true
     done
 
-    # Trigger wallpaper transition now that Hyprland, Quickshell, and Dunst have settled
-    if (( ${#_theme_bgs[@]} > 0 )); then
-        local changer_script="${USER_HOME:-$HOME}/.config/hypr/scripts/wallpaper-changer.sh"
-        local pid_file="${WALLPAPER_PID_FILE:-${XDG_RUNTIME_DIR:-/tmp/hyprvibe-${UID}}/hyprvibe-wallpaper-changer.pid}"
-        local wp_pid=""
-        if [[ -r "$pid_file" ]]; then
-            wp_pid="$(<"$pid_file")"
-            if [[ -z "$wp_pid" || ! "$wp_pid" =~ ^[0-9]+$ ]] || ! kill -0 "$wp_pid" 2>/dev/null; then
-                wp_pid=""
-            fi
+    # Trigger wallpaper transition (or solid theme background clear if 0 wallpapers)
+    local changer_script="${USER_HOME:-$HOME}/.config/hypr/scripts/wallpaper-changer.sh"
+    local pid_file="${WALLPAPER_PID_FILE:-${XDG_RUNTIME_DIR:-/tmp/hyprvibe-${UID}}/hyprvibe-wallpaper-changer.pid}"
+    local wp_pid=""
+    if [[ -r "$pid_file" ]]; then
+        wp_pid="$(<"$pid_file")"
+        if [[ -z "$wp_pid" || ! "$wp_pid" =~ ^[0-9]+$ ]] || ! kill -0 "$wp_pid" 2>/dev/null; then
+            wp_pid=""
         fi
-        if [[ -z "$wp_pid" ]]; then
-            wp_pid="$(pgrep -f '(^|/)wallpaper-changer\.sh([[:space:]]|$)' 2>/dev/null | head -n 1 || true)"
-        fi
+    fi
+    if [[ -z "$wp_pid" ]]; then
+        wp_pid="$(pgrep -f '(^|/)wallpaper-changer\.sh([[:space:]]|$)' 2>/dev/null | head -n 1 || true)"
+    fi
 
-        local need_start=0 signaled=0
-        if [[ -n "$wp_pid" ]]; then
-            if [[ -x "$changer_script" && -e "/proc/${wp_pid}" && "$changer_script" -nt "/proc/${wp_pid}" ]]; then
-                kill -TERM "$wp_pid" 2>/dev/null || true
-                local wait_i
-                for ((wait_i = 0; wait_i < 20; wait_i++)); do
-                    kill -0 "$wp_pid" 2>/dev/null || break
-                    sleep 0.05
-                done
-                need_start=1
-            else
-                kill -SIGUSR1 "$wp_pid" 2>/dev/null || true
-                signaled=1
-            fi
-        elif [[ -x "$changer_script" ]] && command -v awww >/dev/null 2>&1 && pgrep -x Hyprland >/dev/null 2>&1; then
+    local need_start=0 signaled=0
+    if [[ -n "$wp_pid" ]]; then
+        if [[ -x "$changer_script" && -e "/proc/${wp_pid}" && "$changer_script" -nt "/proc/${wp_pid}" ]]; then
+            kill -TERM "$wp_pid" 2>/dev/null || true
+            local wait_i
+            for ((wait_i = 0; wait_i < 20; wait_i++)); do
+                kill -0 "$wp_pid" 2>/dev/null || break
+                sleep 0.05
+            done
             need_start=1
+        else
+            kill -SIGUSR1 "$wp_pid" 2>/dev/null || true
+            signaled=1
         fi
+    elif [[ -x "$changer_script" ]] && command -v awww >/dev/null 2>&1 && pgrep -x Hyprland >/dev/null 2>&1; then
+        need_start=1
+    fi
 
-        if (( need_start == 1 )); then
-            if command -v setsid >/dev/null 2>&1; then
-                setsid -f "$changer_script" 9>&- </dev/null >/dev/null 2>&1
-            else
-                "$changer_script" 9>&- </dev/null >/dev/null 2>&1 &
-            fi
-        elif (( signaled == 0 )) && command -v awww >/dev/null 2>&1 && pgrep -x Hyprland >/dev/null 2>&1; then
-            if ! pgrep -x awww-daemon >/dev/null 2>&1; then
-                awww-daemon >/dev/null 2>&1 &
-                sleep 0.1
-            fi
+    if (( need_start == 1 )); then
+        if command -v setsid >/dev/null 2>&1; then
+            setsid -f "$changer_script" 9>&- </dev/null >/dev/null 2>&1
+        else
+            "$changer_script" 9>&- </dev/null >/dev/null 2>&1 &
+        fi
+    elif (( signaled == 0 )) && command -v awww >/dev/null 2>&1 && pgrep -x Hyprland >/dev/null 2>&1; then
+        if ! pgrep -x awww-daemon >/dev/null 2>&1; then
+            awww-daemon >/dev/null 2>&1 &
+            sleep 0.1
+        fi
+        if (( ${#_theme_bgs[@]} > 0 )); then
             local rate="60"
             if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
                 rate=$(hyprctl monitors -j 2>/dev/null | jq -r '(([.[] | select(.focused == true)] | .[0]) // .[0] // empty) | .refreshRate // 60 | floor' 2>/dev/null || echo "60")
             fi
             awww img "${_theme_bgs[0]}" --transition-type random --transition-duration 1.2 --transition-fps "${rate:-60}" --resize crop 9>&- </dev/null >/dev/null 2>&1 &
+        else
+            local clear_hex
+            clear_hex="$(get_theme_color "background" "#000000")"
+            awww clear "${clear_hex#\#}" 9>&- </dev/null >/dev/null 2>&1 &
         fi
     fi
 
@@ -1266,6 +1272,9 @@ main() {
             ;;
         sync-appearance)
             cmd_sync_appearance "$@"
+            ;;
+        sync-wallpapers)
+            sync_wallpaper_dirs
             ;;
         menu)
             cmd_menu "$@"
