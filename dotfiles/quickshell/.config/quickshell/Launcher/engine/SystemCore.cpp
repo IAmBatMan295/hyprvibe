@@ -421,68 +421,14 @@ QVariantMap normalizeHyprMap(const QVariantMap& s, const QVariantMap& def) {
   return out;
 }
 
-bool isGlobalShellKey(const QString& key) {
-  return key == QStringLiteral("icons.base")
-      || key == QStringLiteral("cursor.theme")
-      || key == QStringLiteral("cursor.size")
-      || key == QStringLiteral("ui.scale")
-      || key == QStringLiteral("font.base-size")
-      || key == QStringLiteral("spacing.scale")
-      || key == QStringLiteral("effects.animations")
-      || key == QStringLiteral("bar.size-horizontal")
-      || key == QStringLiteral("bar.size-vertical")
-      || key == QStringLiteral("bar.font-size")
-      || key == QStringLiteral("bar.icon-font")
-      || key == QStringLiteral("panels.padding")
-      || key == QStringLiteral("panels.max-height")
-      || key == QStringLiteral("launcher.anchor")
-      || key == QStringLiteral("launcher.x-offset")
-      || key == QStringLiteral("launcher.y-offset")
-      || key == QStringLiteral("launcher.matching")
-      || key == QStringLiteral("launcher.animation")
-      || key == QStringLiteral("launcher.font-size")
-      || key == QStringLiteral("launcher.border-width")
-      || key == QStringLiteral("screensaver.speed-ms")
-      || key == QStringLiteral("screensaver.max-length")
-      || key == QStringLiteral("screensaver.dim-brightness");
-}
-
-bool isRemovedFontOverrideKey(const QString& key) {
-  return key == QStringLiteral("bar.font-family")
-      || key == QStringLiteral("font.bar-family")
-      || key == QStringLiteral("panels.font-family")
-      || key == QStringLiteral("popups.font-family")
-      || key == QStringLiteral("font.panels-family")
-      || key == QStringLiteral("launcher.font-family")
-      || key == QStringLiteral("font.launcher-family");
-}
-
 void appendMonitorScaleLuaLines(QStringList& lines, double mScale) {
   if (mScale <= 0.0) return;
   const QString scaleLit = QString::number(mScale, 'f', 2);
   lines.append({
-    QStringLiteral("do"),
-    QStringLiteral("\tlocal orig_monitor = hl.monitor"),
-    QStringLiteral("\tlocal home = os.getenv(\"HOME\") or \"\""),
-    QStringLiteral("\tlocal mon_path = home .. \"/.config/hyprvibe/monitors.lua\""),
-    QStringLiteral("\tlocal f = io.open(mon_path, \"r\")"),
-    QStringLiteral("\tif not f then"),
-    QStringLiteral("\t\tmon_path = home .. \"/.config/hypr/config/monitors.lua\""),
-    QStringLiteral("\t\tf = io.open(mon_path, \"r\")"),
-    QStringLiteral("\tend"),
-    QStringLiteral("\tif f then"),
-    QStringLiteral("\t\tf:close()"),
-    QStringLiteral("\t\thl.monitor = function(opts)"),
-    QStringLiteral("\t\t\tif type(opts) == \"table\" then"),
-    QStringLiteral("\t\t\t\topts.scale = ") + scaleLit,
-    QStringLiteral("\t\t\tend"),
-    QStringLiteral("\t\t\treturn orig_monitor(opts)"),
-    QStringLiteral("\t\tend"),
-    QStringLiteral("\t\tpcall(dofile, mon_path)"),
-    QStringLiteral("\t\thl.monitor = orig_monitor"),
-    QStringLiteral("\telse"),
-    QStringLiteral("\t\torig_monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = ") + scaleLit + QStringLiteral(" })"),
-    QStringLiteral("\tend"),
+    QStringLiteral("if type(hyprvibe_apply_monitor_scale) == \"function\" then"),
+    QStringLiteral("\thyprvibe_apply_monitor_scale(") + scaleLit + QStringLiteral(")"),
+    QStringLiteral("else"),
+    QStringLiteral("\thl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = ") + scaleLit + QStringLiteral(" })"),
     QStringLiteral("end"),
   });
 }
@@ -1951,115 +1897,6 @@ QVariantMap SystemCore::loadThemeBaseValues(const QString& repoThemesDir,
     }
   }
   return out;
-}
-
-bool SystemCore::migrateLegacySettings(const QString& hvConfigDir,
-                                       const QString& activeTheme) const {
-  if (hvConfigDir.isEmpty()) return false;
-  const QString legacyShellPath = hvConfigDir + QStringLiteral("/shell.toml");
-  const QString legacyHyprPath = hvConfigDir + QStringLiteral("/hypr-overrides.lua");
-  const QString globalShellPath = hvConfigDir + QStringLiteral("/global-shell.toml");
-  const QString globalHyprPath = hvConfigDir + QStringLiteral("/hypr-global.lua");
-  const QString themeName = activeTheme.trimmed().isEmpty() ? QStringLiteral("monochrome") : activeTheme.trimmed();
-  const QString themeOvDir = hvConfigDir + QStringLiteral("/theme-overrides/") + themeName;
-  const QString themeTomlPath = themeOvDir + QStringLiteral("/theme.toml");
-  const QString themeFontsPath = themeOvDir + QStringLiteral("/fonts.toml");
-
-  bool migrated = false;
-
-  QVariantMap globalShell = pathExists(globalShellPath) ? parseShellToml(readFileText(globalShellPath)) : QVariantMap{};
-  QVariantMap themeShell = pathExists(themeTomlPath) ? parseShellToml(readFileText(themeTomlPath)) : QVariantMap{};
-  QVariantMap themeFonts = pathExists(themeFontsPath) ? parseShellToml(readFileText(themeFontsPath)) : QVariantMap{};
-
-  if (pathExists(legacyShellPath)) {
-    const QVariantMap legacyMap = parseShellToml(readFileText(legacyShellPath));
-    bool touchedGlobal = false;
-    bool touchedTheme = false;
-    bool touchedFonts = false;
-    for (auto it = legacyMap.constBegin(); it != legacyMap.constEnd(); ++it) {
-      const QString& k = it.key();
-      if (isRemovedFontOverrideKey(k)) continue;
-      if (k == QStringLiteral("font.family")) {
-        const QString fam = it.value().toString().trimmed();
-        if (!fam.isEmpty()) {
-          if (!themeFonts.contains(QStringLiteral("roles.heading"))) {
-            themeFonts.insert(QStringLiteral("roles.heading"), fam);
-            touchedFonts = true;
-          }
-          if (!themeFonts.contains(QStringLiteral("roles.body"))) {
-            themeFonts.insert(QStringLiteral("roles.body"), fam);
-            touchedFonts = true;
-          }
-          if (!themeFonts.contains(QStringLiteral("roles.mono"))) {
-            themeFonts.insert(QStringLiteral("roles.mono"), fam);
-            touchedFonts = true;
-          }
-          if (!themeFonts.contains(QStringLiteral("roles.clock"))) {
-            themeFonts.insert(QStringLiteral("roles.clock"), fam);
-            touchedFonts = true;
-          }
-        }
-        continue;
-      }
-      if (isGlobalShellKey(k)) {
-        if (!globalShell.contains(k)) {
-          globalShell.insert(k, it.value());
-          touchedGlobal = true;
-        }
-      } else {
-        if (!themeShell.contains(k)) {
-          themeShell.insert(k, it.value());
-          touchedTheme = true;
-        }
-      }
-    }
-    bool ok = true;
-    if (touchedGlobal && !pathExists(globalShellPath)) {
-      ok = ok && writeFileAtomic(globalShellPath, renderShellToml(globalShell));
-    }
-    if (touchedFonts) {
-      ok = ok && writeFileAtomic(themeFontsPath, renderShellToml(themeFonts));
-    }
-    if (touchedTheme) {
-      ok = ok && writeFileAtomic(themeTomlPath, renderShellToml(themeShell));
-    }
-    if (ok) {
-      QFile::remove(legacyShellPath + QStringLiteral(".legacy-bak"));
-      QFile::rename(legacyShellPath, legacyShellPath + QStringLiteral(".legacy-bak"));
-      migrated = true;
-    }
-  }
-
-  if (pathExists(legacyHyprPath)) {
-    const QVariantMap legacyHypr = parseHyprOverrides(readFileText(legacyHyprPath));
-    const QVariantMap themeDefs = defaultHyprTheme();
-    const QVariantMap globVals = normalizeHyprGlobalMap(legacyHypr, defaultHyprGlobal());
-    bool ok = true;
-    if (!pathExists(globalHyprPath)) {
-      ok = ok && writeFileAtomic(globalHyprPath, renderHyprGlobal(globVals));
-    }
-    bool touchedTheme = false;
-    for (auto it = themeDefs.constBegin(); it != themeDefs.constEnd(); ++it) {
-      const QVariant legacyVal = legacyHypr.value(it.key());
-      if (legacyVal != it.value()) {
-        const QString tk = QStringLiteral("hyprland.") + it.key();
-        if (!themeShell.contains(tk)) {
-          themeShell.insert(tk, legacyVal);
-          touchedTheme = true;
-        }
-      }
-    }
-    if (touchedTheme) {
-      ok = ok && writeFileAtomic(themeTomlPath, renderShellToml(themeShell));
-    }
-    if (ok) {
-      QFile::remove(legacyHyprPath + QStringLiteral(".legacy-bak"));
-      QFile::rename(legacyHyprPath, legacyHyprPath + QStringLiteral(".legacy-bak"));
-      migrated = true;
-    }
-  }
-
-  return migrated;
 }
 
 QVariantMap SystemCore::parseShellToml(const QString& raw) const {

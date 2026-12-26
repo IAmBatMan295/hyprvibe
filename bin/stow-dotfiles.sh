@@ -355,9 +355,14 @@ EOF
 
     if (( explicit_pkg_mode == 0 )) || has_pkg_selected "dunst" || has_pkg_selected "yazi"; then
         log_info "Configuring dynamic template and runtime symlinks in ${USER_HOME}"
-        mkdir -p "${USER_HOME}/.local/state/hyprvibe/current" "${USER_HOME}/.config/dunst/dunstrc.d" "${USER_HOME}/.config/yazi"
+        mkdir -p "${USER_HOME}/.local/state/hyprvibe/current" "${USER_HOME}/.local/bin" "${USER_HOME}/.config/dunst/dunstrc.d" "${USER_HOME}/.config/yazi"
         ln -sfn "${USER_HOME}/.local/state/hyprvibe/current/dunst.conf" "${USER_HOME}/.config/dunst/dunstrc.d/00-hyprvibe-theme.conf"
         ln -sfn "${USER_HOME}/.local/state/hyprvibe/current/yazi-theme.toml" "${USER_HOME}/.config/yazi/theme.toml"
+        # Single source of truth for repo location and hyprvibe-theme CLI binary
+        printf '%s\n' "$ROOT_DIR" > "${USER_HOME}/.local/state/hyprvibe/repo.path"
+        if [[ -x "${ROOT_DIR}/bin/hyprvibe-theme" ]]; then
+            ln -sfn "${ROOT_DIR}/bin/hyprvibe-theme" "${USER_HOME}/.local/bin/hyprvibe-theme"
+        fi
     fi
 
     if (( explicit_pkg_mode == 0 )) || has_pkg_selected "xfce4"; then

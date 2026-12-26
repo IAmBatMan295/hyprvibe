@@ -438,14 +438,14 @@ int main(int argc, char** argv) {
   QVariantMap hyprCustom = hyprDef;
   hyprCustom.insert(QStringLiteral("monitor_scale"), 2.0);
   const QString luaWithScale = core.renderHyprOverrides(hyprCustom);
-  assert(luaWithScale.contains(QStringLiteral("opts.scale = 2.00")));
+  assert(luaWithScale.contains(QStringLiteral("hyprvibe_apply_monitor_scale(2.00)")));
   const QString luaAutoScale = core.renderHyprOverrides(hyprDef);
   assert(!luaAutoScale.contains(QStringLiteral("opts.scale =")));
   const QString renderedUi = core.renderShellToml({{QStringLiteral("ui.scale"), 1.25}});
   const QVariantMap parsedUi = core.parseShellToml(renderedUi);
   assert(parsedUi.value(QStringLiteral("ui.scale")).toString() == QStringLiteral("1.25"));
 
-  // 13. Split Global vs Theme codecs, theme base preset loader, file cleanup & legacy migration
+  // 13. Split Global vs Theme codecs & theme base preset loader
   const QVariantMap hgDef = core.defaultHyprGlobal();
   assert(hgDef.size() == 9);
   assert(hgDef.contains(QStringLiteral("monitor_scale")) && hgDef.contains(QStringLiteral("animations_enabled")) && hgDef.contains(QStringLiteral("rounding")) && hgDef.contains(QStringLiteral("gaps_in")) && hgDef.contains(QStringLiteral("gaps_out")) && hgDef.contains(QStringLiteral("border_size")));
@@ -463,7 +463,7 @@ int main(int argc, char** argv) {
   const QString luaGlobal = core.renderHyprGlobal(hgCustom);
   assert(luaGlobal.contains(QStringLiteral("gaps_in")));
   assert(luaGlobal.contains(QStringLiteral("rounding")));
-  assert(luaGlobal.contains(QStringLiteral("opts.scale = 1.50")));
+  assert(luaGlobal.contains(QStringLiteral("hyprvibe_apply_monitor_scale(1.50)")));
   const QVariantMap hgParsed = core.parseHyprGlobal(luaGlobal);
   assert(hgParsed.value(QStringLiteral("vrr")).toInt() == 1);
   assert(hgParsed.value(QStringLiteral("animations_enabled")).toBool() == false);
@@ -496,42 +496,11 @@ int main(int argc, char** argv) {
   assert(splitParsed.value(QStringLiteral("roles.heading")).toString() == QStringLiteral("Adwaita Sans"));
   assert(splitParsed.value(QStringLiteral("apps.gtk")).toString() == QStringLiteral("Cantarell"));
   assert(splitParsed.value(QStringLiteral("hyprland.gaps_in")).toString() == QStringLiteral("7"));
-
-  // Legacy migration test
-  const QString legCfg = root + QStringLiteral("/leg_hv");
-  writeText(legCfg + QStringLiteral("/shell.toml"),
-            "[ui]\nscale = 1.15\n[launcher]\nanchor = \"top\"\n[font]\nbase-size = 16\nfamily = \"Hack\"\n[effects]\nenabled = true\n");
-  writeText(legCfg + QStringLiteral("/hypr-overrides.lua"),
-            "-- hyprvibe-settings: {\"animations_enabled\":false,\"monitor_scale\":1.25,\"gaps_in\":9,\"rounding\":12}\n");
-  assert(core.migrateLegacySettings(legCfg, QStringLiteral("gruvbox")));
-  assert(core.pathExists(legCfg + QStringLiteral("/global-shell.toml")));
-  assert(core.pathExists(legCfg + QStringLiteral("/hypr-global.lua")));
-  assert(core.pathExists(legCfg + QStringLiteral("/theme-overrides/gruvbox/theme.toml")));
-  assert(core.pathExists(legCfg + QStringLiteral("/theme-overrides/gruvbox/fonts.toml")));
-  assert(core.pathExists(legCfg + QStringLiteral("/shell.toml.legacy-bak")));
-  assert(core.pathExists(legCfg + QStringLiteral("/hypr-overrides.lua.legacy-bak")));
-  assert(!core.pathExists(legCfg + QStringLiteral("/shell.toml")));
-  const QVariantMap migGlobal = core.parseShellToml(core.readFileText(legCfg + QStringLiteral("/global-shell.toml")));
-  assert(migGlobal.value(QStringLiteral("ui.scale")).toString() == QStringLiteral("1.15"));
-  assert(migGlobal.value(QStringLiteral("launcher.anchor")).toString() == QStringLiteral("top"));
-  assert(migGlobal.value(QStringLiteral("font.base-size")).toString() == QStringLiteral("16"));
-  assert(!migGlobal.contains(QStringLiteral("effects.enabled")));
-  const QVariantMap migHyprG = core.parseHyprGlobal(core.readFileText(legCfg + QStringLiteral("/hypr-global.lua")));
-  assert(migHyprG.value(QStringLiteral("animations_enabled")).toBool() == false);
-  assert(std::abs(migHyprG.value(QStringLiteral("monitor_scale")).toDouble() - 1.25) < 0.001);
-  assert(migHyprG.value(QStringLiteral("gaps_in")).toInt() == 9);
-  assert(migHyprG.value(QStringLiteral("rounding")).toInt() == 12);
-  const QVariantMap migTheme = core.parseShellToml(core.readFileText(legCfg + QStringLiteral("/theme-overrides/gruvbox/theme.toml")));
-  assert(!migTheme.contains(QStringLiteral("font.base-size")));
-  assert(migTheme.value(QStringLiteral("effects.enabled")).toString() == QStringLiteral("true"));
-  assert(!migTheme.contains(QStringLiteral("hyprland.gaps_in")));
-  assert(!migTheme.contains(QStringLiteral("hyprland.rounding")));
-  const QVariantMap migFonts = core.parseShellToml(core.readFileText(legCfg + QStringLiteral("/theme-overrides/gruvbox/fonts.toml")));
-  assert(migFonts.value(QStringLiteral("roles.heading")).toString() == QStringLiteral("Hack"));
-  assert(migFonts.value(QStringLiteral("roles.body")).toString() == QStringLiteral("Hack"));
   // Delete cleanup check
-  assert(core.deleteFileIfExists(legCfg + QStringLiteral("/global-shell.toml")));
-  assert(!core.pathExists(legCfg + QStringLiteral("/global-shell.toml")));
+  const QString delTmp = root + QStringLiteral("/del_check.toml");
+  writeText(delTmp, "[ui]\nscale = 1.0\n");
+  assert(core.deleteFileIfExists(delTmp));
+  assert(!core.pathExists(delTmp));
 
   // TOML newline escaping security check (prevents TOML injection via multiline values)
   const QVariantMap injMap = {

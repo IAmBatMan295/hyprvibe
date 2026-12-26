@@ -401,6 +401,11 @@ run_module() {
     log_success "Module completed: ${module_script}"
 }
 
+_plugin_meta_val() {
+    local file="$1" key="$2"
+    sed -nE "s/^[[:space:]]*${key}=\"([^\"]*)\".*$/\1/p" "$file" | head -n 1
+}
+
 manage_optional_plugins() {
     local plugins_dir="${HYPRVIBE_TARGET_DIR}/plugins"
     if [[ ! -d "$plugins_dir" ]]; then
@@ -412,18 +417,62 @@ manage_optional_plugins() {
         return 0
     fi
 
-    log_phase "Optional Hardware Plugins"
-    printf '  %b1)%b %bLenovo Battery Conservation Mode (60%% charge cap for laptops)%b\n\n' \
-        "${COLOR_MUTED}" "${COLOR_RESET}" "${COLOR_FG}" "${COLOR_RESET}"
+    local is_laptop=0
+    [[ "$(detect_summary_field_chassis)" == Laptop* ]] && is_laptop=1
 
-    if ! ui_gum_confirm "Install Lenovo Battery Conservation plugin?" false; then
-        log_info "Skipping optional hardware plugins."
+    shopt -s nullglob
+    local -a plugin_scripts=("${plugins_dir}"/*/install.sh)
+    shopt -u nullglob
+    if (( ${#plugin_scripts[@]} == 0 )); then
         return 0
     fi
 
-    if [[ -f "${plugins_dir}/battery-conservation/install.sh" ]]; then
-        bash "${plugins_dir}/battery-conservation/install.sh" || log_warn "Plugin battery-conservation reported a warning."
+    local -a eligible_scripts=()
+    local -a eligible_titles=()
+    local -a eligible_descs=()
+    local ps p_slug p_title p_desc p_req
+    for ps in "${plugin_scripts[@]}"; do
+        p_slug="$(basename "$(dirname "$ps")")"
+        p_title="$(_plugin_meta_val "$ps" "PLUGIN_TITLE")"
+        [[ -z "$p_title" ]] && p_title="$(_plugin_meta_val "$ps" "PLUGIN_NAME")"
+        [[ -z "$p_title" ]] && p_title="$p_slug"
+        p_desc="$(_plugin_meta_val "$ps" "PLUGIN_DESC")"
+        [[ -z "$p_desc" ]] && p_desc="Hardware-dependent optional plugin (may not work on all hardware)"
+        p_req="$(_plugin_meta_val "$ps" "PLUGIN_REQUIRES")"
+
+        if [[ "$p_req" == "laptop" && $is_laptop -eq 0 ]]; then
+            log_info "Skipping ${p_title} (no laptop battery detected on this machine)."
+            continue
+        fi
+
+        eligible_scripts+=("$ps")
+        eligible_titles+=("$p_title")
+        eligible_descs+=("$p_desc")
+    done
+
+    if (( ${#eligible_scripts[@]} == 0 )); then
+        log_info "No optional hardware plugins apply to this machine."
+        return 0
     fi
+
+    local pad
+    pad="$(ui_content_pad)"
+    log_phase "Optional Hardware Plugins"
+    log_warn "These plugins are hardware-dependent and may not work on all machines."
+
+    local i
+    for (( i = 0; i < ${#eligible_scripts[@]}; i++ )); do
+        printf '\n%s  %b%d)%b %b%s%b\n%s     %b%s%b\n\n' \
+            "$pad" "${COLOR_CYAN}" $((i + 1)) "${COLOR_RESET}" \
+            "${COLOR_BOLD}${COLOR_BRIGHT}" "${eligible_titles[$i]}" "${COLOR_RESET}" \
+            "$pad" "${COLOR_MUTED}" "${eligible_descs[$i]}" "${COLOR_RESET}"
+
+        if ui_gum_confirm "Install ${eligible_titles[$i]} plugin?" false; then
+            bash "${eligible_scripts[$i]}" || log_warn "Plugin ${eligible_titles[$i]} reported a warning."
+        else
+            log_info "Skipped ${eligible_titles[$i]}."
+        fi
+    done
 }
 
 detect_summary_field_chassis() {
@@ -518,15 +567,15 @@ select_install_profile() {
         ui_draw_stage 20
         print_tui_box "CHOOSE INSTALLATION PROFILE" \
             "[1] Recommended — Unopinionated Core (Hyprland, Quickshell, themes & essentials)" \
-            "[2] Full        — Author's Opinionated Setup (Core + Gaming, Plymouth, Dev & extras)"
+            "[2] Full        — Author's Opinionated Setup (Core + Gaming, Dev & personal extras)"
         printf '\n'
     }
     ui_render_frame _build_profile_stage
 
     local choice=""
     if ! ui_gum_choose "Which HyprVibe setup do you want to install?" choice \
-        "Recommended — Unopinionated Core (no gaming, plymouth, or personal apps)" \
-        "Full — Author's Opinionated Setup (includes Steam/gaming, Plymouth, dev & extras)"; then
+        "Recommended — Unopinionated Core (no gaming, dev toolchains, or personal apps)" \
+        "Full — Author's Opinionated Setup (includes Steam/gaming, KeePassXC, dev & extras)"; then
         log_info "Installation cancelled before profile selection."
         return 1
     fi

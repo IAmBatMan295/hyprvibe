@@ -260,7 +260,7 @@ Item {
     id: overlayWin
 
     visible: root.open
-    title: "HyprVibe Settings"
+    title: "Settings"
     color: "transparent"
     readonly property int _scrW: root.activeScreen ? root.activeScreen.width : 1440
     readonly property int _scrH: root.activeScreen ? root.activeScreen.height : 900

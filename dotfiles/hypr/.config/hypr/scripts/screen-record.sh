@@ -1,6 +1,6 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
-# State-based screen recorder (gpu-screen-recorder primary, wf-recorder fallback).
+# State-based screen recorder powered by gpu-screen-recorder.
 # Toggle script: first run opens menu to start, second run stops recording cleanly.
 
 RECORDINGS_DIR="$HOME/Pictures/Recordings"
@@ -8,7 +8,6 @@ STATE_DIR="${XDG_RUNTIME_DIR:-/tmp/hyprvibe-$UID}"
 mkdir -p -m 700 "$STATE_DIR"
 mkdir -p "$RECORDINGS_DIR"
 PIDFILE="$STATE_DIR/screen-record.pid"
-LEGACY_PIDFILE="$STATE_DIR/wf-recorder.pid"
 LOGFILE="$STATE_DIR/screen-record.log"
 
 stop_pidfile() {
@@ -19,7 +18,7 @@ stop_pidfile() {
     rec_pid=$(cat "$pf" 2>/dev/null || true)
     if [[ -n "$rec_pid" && "$rec_pid" =~ ^[0-9]+$ ]] && kill -0 "$rec_pid" 2>/dev/null; then
         rec_comm="$(ps -p "$rec_pid" -o comm= 2>/dev/null | tr -d '[:space:]' || true)"
-        if [[ -n "$rec_comm" && "$rec_comm" != gpu-screen-reco* && "$rec_comm" != wf-recorder* && "$rec_comm" != bash && "$rec_comm" != sh ]]; then
+        if [[ -n "$rec_comm" && "$rec_comm" != gpu-screen-reco* && "$rec_comm" != bash && "$rec_comm" != sh ]]; then
             rm -f "$pf"
             return 1
         fi
@@ -46,15 +45,12 @@ stop_pidfile() {
 }
 
 # RUNNING STATE -> CLOSED STATE
-if stop_pidfile "$PIDFILE" || stop_pidfile "$LEGACY_PIDFILE"; then
+if stop_pidfile "$PIDFILE"; then
     exit 0
 fi
 
-# CLOSED STATE -> RUNNING STATE: ensure at least one recorder backend is installed
-USE_GSR=false
-if command -v gpu-screen-recorder >/dev/null 2>&1; then
-    USE_GSR=true
-elif ! command -v wf-recorder >/dev/null 2>&1; then
+# CLOSED STATE -> RUNNING STATE: ensure gpu-screen-recorder is installed
+if ! command -v gpu-screen-recorder >/dev/null 2>&1; then
     notify-send -u critical "Screen Recorder" "gpu-screen-recorder is not installed" 2>/dev/null || true
     exit 1
 fi
@@ -95,7 +91,6 @@ if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
 fi
 
 FPS=60
-GOP=120
 EXT="mkv"
 TARGET_W=""
 TARGET_H=""
@@ -136,120 +131,34 @@ LABEL="${FPS}fps-${RES_TAG}-lossless"
 FILENAME="recording-$(date +%Y-%m-%d_%H-%M-%S).$EXT"
 OUTPUT="$RECORDINGS_DIR/$FILENAME"
 
-if [ "$USE_GSR" = true ]; then
-    GSR_TARGET="${FOCUSED_OUTPUT:-portal}"
-    GSR_ARGS=(
-        -w "$GSR_TARGET"
-        -f "$FPS"
-        -c "$EXT"
-        -k auto
-        -q ultra
-        -bm qp
-        -cr full
-        -fm vfr
-        -tune performance
-        -a default_output
-        -fallback-cpu-encoding yes
-        -o "$OUTPUT"
-    )
-    if [ "$NEEDS_SCALE" = true ] && [ -n "$TARGET_W" ] && [ -n "$TARGET_H" ]; then
-        GSR_ARGS+=(-s "${TARGET_W}x${TARGET_H}")
-    fi
-
-    nohup gpu-screen-recorder "${GSR_ARGS[@]}" > "$LOGFILE" 2>&1 &
-    rec_pid=$!
-    echo "$rec_pid" > "$PIDFILE"
-    sleep 0.2
-    if ! kill -0 "$rec_pid" 2>/dev/null; then
-        rm -f "$PIDFILE"
-        err_tail="$(tail -n 2 "$LOGFILE" 2>/dev/null || true)"
-        notify-send -u critical "Recording Failed" "${err_tail:-gpu-screen-recorder exited immediately}" -t 4000 2>/dev/null || true
-        exit 1
-    fi
-    notify-send "Recording Started" "$LABEL" -t 2000
-    exit 0
-fi
-
-# Legacy wf-recorder fallback when gpu-screen-recorder is unavailable
-detect_encoder() {
-    local dri_dir="${DRI_DIR:-/dev/dri}"
-    local -a candidates=()
-    local node
-
-    if [[ -n "${RENDER_DEV:-}" && -e "${RENDER_DEV}" ]]; then
-        candidates=("${RENDER_DEV}")
-    elif [[ -d "$dri_dir" ]]; then
-        while IFS= read -r -d '' node; do
-            candidates+=("$node")
-        done < <(find "$dri_dir" -maxdepth 1 -name "renderD*" -print0 2>/dev/null | sort -z)
-    fi
-
-    if command -v ffmpeg >/dev/null 2>&1; then
-        for node in "${candidates[@]}"; do
-            if ffmpeg -init_hw_device "vaapi=va:${node}" -f lavfi -i nullsrc=s=256x256:d=0.01 -vf 'format=nv12,hwupload' -c:v h264_vaapi -f null - >/dev/null 2>&1; then
-                echo "h264_vaapi nv12 ${node}"
-                return 0
-            fi
-        done
-
-        if command -v nvidia-smi >/dev/null 2>&1 && ffmpeg -encoders 2>/dev/null | grep -q "h264_nvenc"; then
-            echo "h264_nvenc yuv420p"
-            return 0
-        fi
-    fi
-
-    echo "libx264 yuv420p"
-    return 1
-}
-
-DEFAULT_SINK=$(pactl get-default-sink 2>/dev/null || true)
-if [ -n "$DEFAULT_SINK" ]; then
-    AUDIO_PARAMS=("--audio=${DEFAULT_SINK}.monitor" "-R" "48000" "-C" "flac" "-P" "compression_level=1")
-else
-    AUDIO_PARAMS=("--audio" "-R" "48000" "-C" "flac" "-P" "compression_level=1")
-fi
-
-read -r VIDEO_CODEC _PIX_FMT DETECTED_RENDER_DEV < <(detect_encoder || true)
-
-SCALE_EXPR=""
+GSR_TARGET="${FOCUSED_OUTPUT:-portal}"
+GSR_ARGS=(
+    -w "$GSR_TARGET"
+    -f "$FPS"
+    -c "$EXT"
+    -k auto
+    -q ultra
+    -bm qp
+    -cr full
+    -fm vfr
+    -tune performance
+    -a default_output
+    -fallback-cpu-encoding yes
+    -o "$OUTPUT"
+)
 if [ "$NEEDS_SCALE" = true ] && [ -n "$TARGET_W" ] && [ -n "$TARGET_H" ]; then
-    SCALE_EXPR="w=${TARGET_W}:h=${TARGET_H}"
+    GSR_ARGS+=(-s "${TARGET_W}x${TARGET_H}")
 fi
 
-CODEC_PARAMS=("-b" "0" "-p" "g=$GOP")
-case "$VIDEO_CODEC" in
-    h264_vaapi)
-        VAAPI_FILTER="scale_vaapi=${SCALE_EXPR:+${SCALE_EXPR}:}format=nv12:out_range=full"
-        CODEC_PARAMS+=("-F" "$VAAPI_FILTER" "-p" "rc_mode=CQP" "-p" "qp=20" "-p" "async_depth=4")
-        if [[ -n "${DETECTED_RENDER_DEV:-}" && -e "${DETECTED_RENDER_DEV}" ]]; then
-            CODEC_PARAMS+=("-d" "$DETECTED_RENDER_DEV")
-        fi
-        ;;
-    h264_nvenc)
-        [ -n "$SCALE_EXPR" ] && CODEC_PARAMS+=("-F" "scale=${SCALE_EXPR}:flags=bilinear")
-        CODEC_PARAMS+=("-x" "yuv420p" "-p" "preset=p4" "-p" "rc=vbr" "-p" "cq=20")
-        ;;
-    libx264)
-        notify-send "Screen Record" "Hardware encoder unavailable. Using software encoding (libx264)" -t 3000
-        CODEC_PARAMS+=("--no-dmabuf" "-x" "yuv420p" "-p" "preset=veryfast" "-p" "crf=20")
-        [ -n "$SCALE_EXPR" ] && CODEC_PARAMS+=("-F" "scale=${SCALE_EXPR}:flags=bilinear")
-        ;;
-esac
-
-OUTPUT_PARAMS=()
-if [[ -n "$FOCUSED_OUTPUT" ]]; then
-    OUTPUT_PARAMS=("-o" "$FOCUSED_OUTPUT")
+nohup gpu-screen-recorder "${GSR_ARGS[@]}" > "$LOGFILE" 2>&1 &
+rec_pid=$!
+echo "$rec_pid" > "$PIDFILE"
+sleep 0.2
+if ! kill -0 "$rec_pid" 2>/dev/null; then
+    rm -f "$PIDFILE"
+    err_tail="$(tail -n 2 "$LOGFILE" 2>/dev/null || true)"
+    notify-send -u critical "Recording Failed" "${err_tail:-gpu-screen-recorder exited immediately}" -t 4000 2>/dev/null || true
+    exit 1
 fi
-
-nohup wf-recorder \
-    --codec="$VIDEO_CODEC" \
-    -r "$FPS" \
-    "${OUTPUT_PARAMS[@]}" \
-    "${AUDIO_PARAMS[@]}" \
-    "${CODEC_PARAMS[@]}" \
-    -f "$OUTPUT" > "$LOGFILE" 2>&1 &
-
-echo $! > "$PIDFILE"
 notify-send "Recording Started" "$LABEL" -t 2000
-
 exit 0

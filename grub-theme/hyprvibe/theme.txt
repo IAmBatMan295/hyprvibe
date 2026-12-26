@@ -1,0 +1,88 @@
+# Minimal Monochrome GRUB2 Theme (Resolution-Independent)
+title-text: ""
+desktop-color: "#000000"
+
+# Boot messages, Edit (E), and Console (C) styling
+message-font: "0xProto Regular 16"
+message-color: "#bdbdbd"
+message-bg-color: "#0a0a0a"
+terminal-font: "0xProto Regular 16"
+terminal-box: "terminal_box_*.png"
+terminal-left: "12%"
+terminal-top: "14%"
+terminal-width: "76%"
+terminal-height: "72%"
+terminal-border: "0"
+
+# Main card (9-slice card_*.png integrates 67px header & 59px footer bands with 1px dividers
+# so boot_menu strictly clips items and shows thin scrollbar automatically on overflow)
++ boot_menu {
+    left = 20%
+    top = 18%
+    width = 60%
+    height = 64%
+    menu_pixmap_style = "card_*.png"
+    item_font = "Oxanium Regular 20"
+    selected_item_font = "Oxanium Bold 20"
+    item_color = "#6c6c6c"
+    selected_item_color = "#f2f2f2"
+    item_height = 50
+    item_padding = 0
+    item_spacing = 6
+    icon_width = 0
+    icon_height = 0
+    item_icon_space = 0
+    selected_item_pixmap_style = "select_*.png"
+    scrollbar = true
+    scrollbar_width = 6
+    scrollbar_thumb = "slider_*.png"
+}
+
+# Header title (Orbitron Bold, optically centered inside the 67px header band)
++ label {
+    left = 20%+26
+    top = 18%+22
+    width = 60%-52
+    height = 33
+    align = "left"
+    text = "BOOT OPTIONS"
+    font = "Orbitron Bold 24"
+    color = "#f2f2f2"
+}
+
+# Full-width timeout progress bar seated directly on top of the 1px footer splitter line
++ progress_bar {
+    id = "__timeout__"
+    left = 20%+1
+    top = 82%-62
+    width = 60%-2
+    height = 2
+    show_text = false
+    bar_style = "bar_*.png"
+    highlight_style = "bar_hl_*.png"
+}
+
+# Footer key hints (0xProto Regular, left, optically centered inside the 59px footer band)
++ label {
+    left = 20%+26
+    top = 82%-38
+    width = 60%-190
+    height = 23
+    align = "left"
+    text = "Up/Dn Select  Enter Boot  E Edit  C Shell  Esc Back"
+    font = "0xProto Regular 15"
+    color = "#6c6c6c"
+}
+
+# Footer timeout countdown (Oxanium Regular, bottom-right, vanishes with bar on keypress)
++ label {
+    id = "__timeout__"
+    left = 80%-176
+    top = 82%-40
+    width = 150
+    height = 26
+    align = "right"
+    text = "Booting in %ds"
+    font = "Oxanium Regular 18"
+    color = "#bdbdbd"
+}

@@ -387,9 +387,8 @@ _resolve_effective_font_prop() {
             v="$(parse_toml_sec_prop "${tdir}/fonts.toml" "$want_sec" "$want_key" || true)"
         fi
     fi
-    # Legacy shell.toml fallback for pre-migration installations
     if [[ -z "$v" ]]; then
-        v="$(parse_shell_font_prop "${user_home}/.config/hyprvibe/shell.toml" "family" || parse_shell_font_prop "${STATE_DIR}/shell.toml" "family" || true)"
+        v="$(parse_shell_font_prop "${STATE_DIR}/shell.toml" "family" || true)"
     fi
     printf '%s\n' "${v:-$fallback}"
 }
@@ -409,7 +408,7 @@ _resolve_effective_base_size() {
         fi
     fi
     if [[ -z "$v" ]]; then
-        v="$(parse_shell_font_prop "${STATE_DIR}/shell.toml" "base-size" || parse_shell_font_prop "${user_home}/.config/hyprvibe/shell.toml" "base-size" || true)"
+        v="$(parse_shell_font_prop "${STATE_DIR}/shell.toml" "base-size" || true)"
     fi
     [[ "$v" =~ ^[0-9]+$ ]] || v=14
     printf '%s\n' "$v"
@@ -418,16 +417,12 @@ _resolve_effective_base_size() {
 resolve_window_rounding() {
     local user_home="${USER_HOME:-$HOME}"
     local hypr_global="${user_home}/.config/hyprvibe/hypr-global.lua"
-    local hypr_overrides="${user_home}/.config/hyprvibe/hypr-overrides.lua"
     local r=""
     if [[ -r "$hypr_global" ]]; then
         r="$(sed -n 's/^-- hyprvibe-settings:.*"rounding":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$hypr_global" | head -n 1)"
     fi
     if [[ -z "$r" ]]; then
         r="$(_get_hypr_rounding)"
-    fi
-    if [[ -z "$r" && -r "$hypr_overrides" ]]; then
-        r="$(sed -n 's/^-- hyprvibe-settings:.*"rounding":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$hypr_overrides" | head -n 1)"
     fi
     if [[ -z "$r" || ! "$r" =~ ^-?[0-9]+$ || "$r" -lt 0 ]]; then
         r=0

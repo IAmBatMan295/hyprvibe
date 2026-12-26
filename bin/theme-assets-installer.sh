@@ -19,7 +19,6 @@ USER_HOME="${USER_HOME:-$(resolve_user_home)}"
 SDDM_SYS_THEME_DIR="${SDDM_SYS_THEME_DIR:-/usr/share/sddm/themes/hyprvibe}"
 SDDM_SYS_HYPRLAND_LUA="${SDDM_SYS_HYPRLAND_LUA:-/usr/share/sddm/hyprland.lua}"
 ETC_SDDM_CONF_DIR="${ETC_SDDM_CONF_DIR:-/etc/sddm.conf.d}"
-SDDM_LEGACY_CLOCKWORK_DIR="${SDDM_LEGACY_CLOCKWORK_DIR:-/usr/share/sddm/themes/clockwork}"
 SYNC_ONLY=0
 
 seed_sddm_theme_conf() {
@@ -160,7 +159,10 @@ install_hyprvibe_sddm_once() {
     mkdir -p "${source_theme_dir}/assets" 2>/dev/null || true
     if ! compgen -G "${source_theme_dir}/assets/default-bg.*" >/dev/null 2>&1; then
         shopt -s nullglob
-        local repo_seed_bgs=("${ROOT_DIR}/themes/catppuccin/backgrounds"/*.{jpg,jpeg,png,webp})
+        local repo_seed_bgs=(
+            "${ROOT_DIR}/themes/monochrome/backgrounds"/*.{jpg,jpeg,png,webp}
+            "${ROOT_DIR}/themes/catppuccin/backgrounds"/*.{jpg,jpeg,png,webp}
+        )
         shopt -u nullglob
         if (( ${#repo_seed_bgs[@]} > 0 )); then
             cp -f "${repo_seed_bgs[0]}" "${source_theme_dir}/assets/default-bg.jpg" 2>/dev/null || true
@@ -181,7 +183,10 @@ install_hyprvibe_sddm_once() {
         local seed_bg=""
         shopt -s nullglob
         local repo_cached_bgs=("${source_theme_dir}/assets"/default-bg.*)
-        local seed_bgs=("${ROOT_DIR}/themes/catppuccin/backgrounds"/*.{jpg,jpeg,png,webp})
+        local seed_bgs=(
+            "${ROOT_DIR}/themes/monochrome/backgrounds"/*.{jpg,jpeg,png,webp}
+            "${ROOT_DIR}/themes/catppuccin/backgrounds"/*.{jpg,jpeg,png,webp}
+        )
         shopt -u nullglob
         if (( ${#repo_cached_bgs[@]} > 0 )); then
             seed_bg="${repo_cached_bgs[0]}"
@@ -218,12 +223,6 @@ install_hyprvibe_sddm_once() {
     run_root mkdir -p "$ETC_SDDM_CONF_DIR"
     install_sddm_dropin "${sddm_dir}/10-wayland.conf" "${ETC_SDDM_CONF_DIR}/10-wayland.conf"
     install_sddm_dropin "${sddm_dir}/10-theme.conf" "${ETC_SDDM_CONF_DIR}/10-theme.conf"
-
-    if (( SYNC_ONLY == 0 )); then
-        # Clean up legacy theme configurations and files
-        run_root rm -f "${ETC_SDDM_CONF_DIR}/clockwork.conf" "${ETC_SDDM_CONF_DIR}/theme.conf" 2>/dev/null || true
-        run_root rm -rf "$SDDM_LEGACY_CLOCKWORK_DIR" 2>/dev/null || true
-    fi
 
     log_success "hyprvibe SDDM theme synced and activated."
     return 0

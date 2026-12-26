@@ -7,8 +7,8 @@ import "."
 import "BorderGeometry.js" as Geometry
 
 // Central color palette & TOML override store for HyprVibe Quickshell surfaces.
-// Merges ~/.local/state/hyprvibe/current/shell.toml (theme base + active per-theme overrides),
-// optional legacy ~/.config/hyprvibe/shell.toml, and ~/.config/hyprvibe/global-shell.toml.
+// Merges ~/.local/state/hyprvibe/current/shell.toml (theme base + active per-theme overrides)
+// and ~/.config/hyprvibe/global-shell.toml.
 QtObject {
   id: root
 
@@ -29,7 +29,6 @@ QtObject {
   readonly property int iconThemeGeneration: SystemCore.iconThemeGeneration
 
   property var themeShellValues: ({})
-  property var userShellValues: ({})
   property var globalShellValues: ({})
   property var shellValues: ({})
 
@@ -256,7 +255,6 @@ QtObject {
   function mergeShell() {
     var merged = {}
     for (var tk in themeShellValues) merged[tk] = themeShellValues[tk]
-    for (var uk in userShellValues) merged[uk] = userShellValues[uk]
     for (var gk in globalShellValues) merged[gk] = globalShellValues[gk]
     shellValues = merged
     Style.applyShellValues(merged)
@@ -264,11 +262,6 @@ QtObject {
 
   function loadShell(raw) {
     themeShellValues = parseShell(raw)
-    mergeShell()
-  }
-
-  function loadUserShell(raw) {
-    userShellValues = parseShell(raw)
     mergeShell()
   }
 
@@ -293,15 +286,6 @@ QtObject {
     onLoaded: root.loadShell(text())
     onFileChanged: reload()
     onLoadFailed: root.loadShell("")
-  }
-  property FileView userShellFile: FileView {
-    id: userShellFile
-    path: root.home + "/.config/hyprvibe/shell.toml"
-    watchChanges: true
-    printErrors: false
-    onLoaded: root.loadUserShell(text())
-    onFileChanged: reload()
-    onLoadFailed: root.loadUserShell("")
   }
   property FileView globalShellFile: FileView {
     id: globalShellFile

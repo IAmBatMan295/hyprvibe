@@ -103,8 +103,6 @@ public:
   Q_INVOKABLE QVariantMap loadThemeBaseValues(const QString& repoThemesDir,
                                               const QString& userThemesDir,
                                               const QString& themeName) const;
-  Q_INVOKABLE bool migrateLegacySettings(const QString& hvConfigDir,
-                                         const QString& activeTheme) const;
 
   // TOML, Hyprland Lua override, & bar widget layout codecs
   Q_INVOKABLE QVariantMap parseShellToml(const QString& raw) const;

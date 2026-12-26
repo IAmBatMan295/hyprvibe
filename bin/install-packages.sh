@@ -319,14 +319,11 @@ filter_packages_for_hardware() {
         YAY_PKGS=("${clean_yay[@]}")
     fi
 
-    # Drop unneeded grub packages on systemd-boot or limine hosts, and drop bootloader/plymouth in minimal
-    if [[ "$bootloader" == "systemd-boot" || "$bootloader" == "limine" || "${HYPRVIBE_PROFILE:-full}" == "minimal" ]]; then
+    # Drop unneeded grub packages on systemd-boot or limine hosts (keep plymouth mandatory in both profiles)
+    if [[ "$bootloader" == "systemd-boot" || "$bootloader" == "limine" ]]; then
         drop_pkg["grub"]=1
         drop_pkg["grub-hook"]=1
         drop_pkg["cachyos-grub-theme"]=1
-    fi
-    if [[ "${HYPRVIBE_PROFILE:-full}" == "minimal" ]]; then
-        drop_pkg["plymouth"]=1
     fi
 
     # Drop laptop-only utilities on desktops
@@ -520,13 +517,6 @@ should_run_mirror_ranking() {
         return 0
     fi
     ui_gum_confirm "Run mirror ranking now?" true
-}
-
-should_run_post_pacman_recheck() {
-    if [[ "${HYPRVIBE_AUTO_YES:-false}" == "true" ]]; then
-        return 0
-    fi
-    ui_gum_confirm "Run post-pacman missing-package recheck pass?" true
 }
 
 should_run_slow_fallback() {
@@ -830,12 +820,6 @@ main() {
     route_non_repo_packages_to_aur
 
     run_with_retries "Install pacman packages" install_pacman_once verify_pacman_install || exit 1
-
-    if should_run_post_pacman_recheck; then
-        run_with_retries "Post-pacman missing package pass" install_pacman_once verify_pacman_install || exit 1
-    else
-        log_warn "Skipping post-pacman missing-package recheck by user choice"
-    fi
 
     run_with_retries "Install yay helper" bootstrap_yay_once bootstrap_yay_verify || exit 1
     run_with_retries "Install yay packages" install_yay_packages_once verify_yay_install || exit 1

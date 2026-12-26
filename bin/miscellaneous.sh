@@ -17,8 +17,6 @@ USER_HOME="${USER_HOME:-$(resolve_user_home)}"
 MKINITCPIO_CONF="${MKINITCPIO_CONF:-/etc/mkinitcpio.conf}"
 GRUB_DEFAULT_FILE="${GRUB_DEFAULT_FILE:-/etc/default/grub}"
 BOOT_DIR="${BOOT_DIR:-/boot}"
-ETC_KERNEL_CMDLINE="${ETC_KERNEL_CMDLINE:-/etc/kernel/cmdline}"
-LIMINE_DEFAULT_FILE="${LIMINE_DEFAULT_FILE:-/etc/default/limine}"
 
 mkdir -p "${USER_HOME}/Pictures/Screenshots" "${USER_HOME}/Pictures/Recordings"
 
@@ -63,7 +61,11 @@ enable_service_if_present() {
             return 0
         fi
 
-        sudo systemctl enable "$service" || log_warn "Failed to enable $service (chroot?)"
+        if [[ "$service" == "sddm.service" ]]; then
+            sudo systemctl enable "$service" || sudo systemctl enable --force "$service" || log_warn "Failed to enable $service (chroot?)"
+        else
+            sudo systemctl enable "$service" || log_warn "Failed to enable $service (chroot?)"
+        fi
         return 0
     fi
 
@@ -104,6 +106,23 @@ EOF
     sudo sysctl -p "$sysctl_file" > /dev/null || log_warn "Could not apply $sysctl_file (expected in chroot)"
 }
 
+ensure_zsh_default_shell() {
+    local target_user="${SUDO_USER:-${USER:-$(id -un)}}"
+    local zsh_bin=""
+    zsh_bin="$(command -v zsh 2>/dev/null || true)"
+    [[ -n "$zsh_bin" && -x "$zsh_bin" ]] || return 0
+    if ! grep -Fxq "$zsh_bin" /etc/shells 2>/dev/null; then
+        return 0
+    fi
+    local current_shell=""
+    current_shell="$(getent passwd "$target_user" 2>/dev/null | cut -d: -f7 || true)"
+    if [[ "$current_shell" == "$zsh_bin" ]]; then
+        return 0
+    fi
+    log_info "Setting default login shell for ${target_user} to ${zsh_bin}"
+    sudo chsh -s "$zsh_bin" "$target_user" || log_warn "Could not set default shell to ${zsh_bin}"
+}
+
 enable_services() {
     local -a global_services=(
         "NetworkManager.service"
@@ -136,11 +155,13 @@ enable_services() {
 
     log_info "Configuring UFW rules"
     if command -v ufw >/dev/null 2>&1; then
-        sudo ufw allow 53317/tcp
-        sudo ufw allow 53317/udp
+        sudo ufw allow 53317/tcp || log_warn "Could not add ufw 53317/tcp rule (chroot or kernel update pending?)"
+        sudo ufw allow 53317/udp || log_warn "Could not add ufw 53317/udp rule (chroot or kernel update pending?)"
     else
         log_warn "ufw not found, skipping firewall rules"
     fi
+
+    ensure_zsh_default_shell
 
     log_info "Enabling user services"
     prepare_mpd_environment
@@ -305,7 +326,6 @@ configure_mkinitcpio_plymouth_and_kms() {
 
 _inject_quiet_splash_file() {
     local target="$1"
-    local kind="$2"
     [[ -f "$target" ]] || return 0
 
     local tmp_out
@@ -315,7 +335,7 @@ _inject_quiet_splash_file() {
         _elevate_cmd "$target" cp -p "$target" "${target}.hyprvibe_bak" 2>/dev/null || true
     fi
 
-    awk -v kind="$kind" '
+    awk '
     function ensure_tokens(val,   n, arr, i, has_q, has_s, out) {
         n = split(val, arr, /[[:space:]]+/)
         has_q = 0; has_s = 0; out = ""
@@ -329,46 +349,22 @@ _inject_quiet_splash_file() {
         if (!has_s) out = (out == "" ? "splash" : out " splash")
         return out
     }
-    BEGIN { done = 0; cmdline_buf = "" }
+    BEGIN { done = 0 }
     {
-        if (kind == "grub" && !done && /^GRUB_CMDLINE_LINUX_DEFAULT=".*"$/) {
+        # Support both single-quoted (CachyOS default) and double-quoted (Arch default) GRUB_CMDLINE_LINUX_DEFAULT
+        if (!done && /^GRUB_CMDLINE_LINUX_DEFAULT=".*"$/) {
             done = 1
             val = substr($0, 29, length($0) - 29)
             print "GRUB_CMDLINE_LINUX_DEFAULT=\"" ensure_tokens(val) "\""
             next
         }
-        if (kind == "sdboot_entry" && /^[[:space:]]*options[[:space:]]+/) {
-            match($0, /^[[:space:]]*options[[:space:]]+/)
-            prefix = substr($0, 1, RLENGTH)
-            val = substr($0, RLENGTH + 1)
-            print prefix ensure_tokens(val)
-            next
-        }
-        if (kind == "cmdline") {
-            cmdline_buf = (cmdline_buf == "" ? $0 : cmdline_buf " " $0)
-            next
-        }
-        if (kind == "limine_conf" && /^[[:space:]]*(KERNEL_CMDLINE(\[[^]]+\])?|CMDLINE):[[:space:]]*/) {
-            match($0, /^[[:space:]]*(KERNEL_CMDLINE(\[[^]]+\])?|CMDLINE):[[:space:]]*/)
-            prefix = substr($0, 1, RLENGTH)
-            val = substr($0, RLENGTH + 1)
-            print prefix ensure_tokens(val)
-            next
-        }
-        if (kind == "limine_default" && !done && /^KERNEL_CMDLINE(\[default\])?=".*"$/) {
+        if (!done && /^GRUB_CMDLINE_LINUX_DEFAULT='\''.*'\''$/) {
             done = 1
-            q = index($0, "\"")
-            prefix = substr($0, 1, q)
-            val = substr($0, q + 1, length($0) - q - 1)
-            print prefix ensure_tokens(val) "\""
+            val = substr($0, 29, length($0) - 29)
+            print "GRUB_CMDLINE_LINUX_DEFAULT='\''" ensure_tokens(val) "'\''"
             next
         }
         print
-    }
-    END {
-        if (kind == "cmdline") {
-            print ensure_tokens(cmdline_buf)
-        }
     }
     ' "$target" > "$tmp_out"
 
@@ -376,53 +372,97 @@ _inject_quiet_splash_file() {
 }
 
 configure_bootloader_kernel_params() {
-    local updated=0
-
-    # 1. GRUB
-    if [[ -f "$GRUB_DEFAULT_FILE" ]]; then
+    # Only touch GRUB configs; leave systemd-boot, Limine, and all other bootloaders untouched.
+    if [[ -f "$GRUB_DEFAULT_FILE" && -d "${BOOT_DIR}/grub" ]]; then
         log_info "Ensuring quiet splash in ${GRUB_DEFAULT_FILE}"
-        _inject_quiet_splash_file "$GRUB_DEFAULT_FILE" "grub"
-        updated=1
-        if [[ -d "${BOOT_DIR}/grub" ]] && command -v grub-mkconfig >/dev/null 2>&1; then
+        _inject_quiet_splash_file "$GRUB_DEFAULT_FILE"
+        if command -v grub-mkconfig >/dev/null 2>&1; then
             _elevate_cmd "${BOOT_DIR}/grub/grub.cfg" grub-mkconfig -o "${BOOT_DIR}/grub/grub.cfg" >/dev/null 2>&1 || true
         fi
+    else
+        log_info "Non-GRUB bootloader detected; leaving bootloader config untouched."
+    fi
+}
+
+setup_grub_theme() {
+    log_phase "GRUB Monochrome Theme"
+
+    if [[ ! -f "$GRUB_DEFAULT_FILE" || ! -d "${BOOT_DIR}/grub" ]]; then
+        log_info "GRUB not detected; leaving bootloader untouched."
+        return 0
     fi
 
-    # 2. systemd-boot
-    shopt -s nullglob
-    local sd_entries=("${BOOT_DIR}"/loader/entries/*.conf "${BOOT_DIR}"/efi/loader/entries/*.conf)
-    shopt -u nullglob
-    local entry
-    for entry in "${sd_entries[@]}"; do
-        log_info "Ensuring quiet splash in systemd-boot entry ${entry}"
-        _inject_quiet_splash_file "$entry" "sdboot_entry"
-        updated=1
-    done
-    if [[ -f "$ETC_KERNEL_CMDLINE" ]]; then
-        _inject_quiet_splash_file "$ETC_KERNEL_CMDLINE" "cmdline"
-        updated=1
+    local grub_local_dir="${SCRIPT_DIR}/../grub-theme/hyprvibe"
+    local grub_sys_dir="${GRUB_SYS_THEME_DIR:-/usr/share/grub/themes/hyprvibe}"
+    local grub_theme_txt="${grub_sys_dir}/theme.txt"
+
+    if [[ ! -f "${grub_local_dir}/theme.txt" ]]; then
+        log_info "No bundled HyprVibe GRUB theme found at ${grub_local_dir}; leaving current GRUB theme untouched."
+        return 0
     fi
 
-    # 3. Limine
-    local limine_cfg
-    for limine_cfg in "${BOOT_DIR}/limine/limine.conf" "${BOOT_DIR}/limine.conf"; do
-        if [[ -f "$limine_cfg" ]]; then
-            log_info "Ensuring quiet splash in Limine config ${limine_cfg}"
-            _inject_quiet_splash_file "$limine_cfg" "limine_conf"
-            updated=1
-        fi
-    done
-    if [[ -f "$LIMINE_DEFAULT_FILE" ]]; then
-        _inject_quiet_splash_file "$LIMINE_DEFAULT_FILE" "limine_default"
-        if command -v limine-update >/dev/null 2>&1; then
-            sudo limine-update >/dev/null 2>&1 || true
-        fi
-        updated=1
+    # Install HyprVibe GRUB theme alongside any existing distro themes (never delete cachyos/starfield)
+    log_info "Installing HyprVibe monochrome GRUB theme to ${grub_sys_dir} (preserving existing themes)"
+    _elevate_cmd "$grub_sys_dir" mkdir -p "$grub_sys_dir"
+    if command -v rsync >/dev/null 2>&1; then
+        _elevate_cmd "$grub_sys_dir" rsync -r -t --delete --no-links \
+            --chown=root:root --chmod=D755,F644 \
+            "${grub_local_dir}/" "${grub_sys_dir}/"
+    else
+        _elevate_cmd "$grub_sys_dir" cp -r --no-preserve=ownership "${grub_local_dir}/." "${grub_sys_dir}/"
+        _elevate_cmd "$grub_sys_dir" chown -R root:root "$grub_sys_dir" 2>/dev/null || true
     fi
 
-    if (( updated == 0 )); then
-        log_warn "No supported bootloader configuration detected under ${BOOT_DIR}; skipping quiet splash injection."
+    if [[ ! -f "${GRUB_DEFAULT_FILE}.hyprvibe_bak" ]]; then
+        _elevate_cmd "$GRUB_DEFAULT_FILE" cp -p "$GRUB_DEFAULT_FILE" "${GRUB_DEFAULT_FILE}.hyprvibe_bak" 2>/dev/null || true
     fi
+
+    local tmp_grub
+    tmp_grub="$(mktemp "${TMP_DIR}/grub.default.XXXXXX")"
+    awk -v theme_path="$grub_theme_txt" '
+    BEGIN { set_theme = 0; set_gfx = 0; set_sub = 0 }
+    {
+        if (/^[[:space:]]*#?[[:space:]]*GRUB_THEME=/) {
+            if (!set_theme) {
+                print "GRUB_THEME=\"" theme_path "\""
+                set_theme = 1
+            }
+            next
+        }
+        if (/^[[:space:]]*GRUB_TERMINAL_OUTPUT=.*console/) {
+            print "#" $0
+            next
+        }
+        if (/^[[:space:]]*#?[[:space:]]*GRUB_GFXMODE=/) {
+            if (!set_gfx) {
+                print "GRUB_GFXMODE=auto"
+                set_gfx = 1
+            }
+            next
+        }
+        if (/^[[:space:]]*#?[[:space:]]*GRUB_DISABLE_SUBMENU=/) {
+            if (!set_sub) {
+                print "GRUB_DISABLE_SUBMENU=false"
+                set_sub = 1
+            }
+            next
+        }
+        print
+    }
+    END {
+        if (!set_theme) print "GRUB_THEME=\"" theme_path "\""
+        if (!set_gfx) print "GRUB_GFXMODE=auto"
+        if (!set_sub) print "GRUB_DISABLE_SUBMENU=false"
+    }
+    ' "$GRUB_DEFAULT_FILE" > "$tmp_grub"
+
+    _elevate_cmd "$GRUB_DEFAULT_FILE" install -m 644 "$tmp_grub" "$GRUB_DEFAULT_FILE"
+
+    if command -v grub-mkconfig >/dev/null 2>&1; then
+        log_info "Regenerating ${BOOT_DIR}/grub/grub.cfg..."
+        _elevate_cmd "${BOOT_DIR}/grub/grub.cfg" grub-mkconfig -o "${BOOT_DIR}/grub/grub.cfg" >/dev/null 2>&1 || log_warn "grub-mkconfig reported a warning."
+    fi
+    log_success "HyprVibe monochrome GRUB theme activated."
 }
 
 setup_plymouth_glitch() {
@@ -448,11 +488,15 @@ setup_plymouth_glitch() {
 
     log_info "Applying theme and rebuilding initramfs (-R flag)..."
     if command -v plymouth-set-default-theme >/dev/null 2>&1; then
-        sudo plymouth-set-default-theme -R glitch || sudo mkinitcpio -P
+        sudo plymouth-set-default-theme -R glitch || {
+            command -v mkinitcpio >/dev/null 2>&1 && sudo mkinitcpio -P || log_warn "Initramfs rebuild skipped (mkinitcpio unavailable)"
+        }
         log_success "Plymouth early KMS glitch theme applied."
-    else
+    elif command -v mkinitcpio >/dev/null 2>&1; then
         log_warn "Plymouth CLI missing! Falling back to raw mkinitcpio -P."
-        sudo mkinitcpio -P
+        sudo mkinitcpio -P || log_warn "mkinitcpio -P reported a warning."
+    else
+        log_warn "Neither plymouth-set-default-theme nor mkinitcpio found; skipping initramfs rebuild."
     fi
 }
 
@@ -603,9 +647,10 @@ all tasks are run (--all).
 
 Options:
   --all                   Run all miscellaneous setup tasks (default for full profile)
-  --profile minimal|full  Select minimal (no plymouth/flatpak/aria2/comix) or full profile
+  --profile minimal|full  Select minimal (no flatpak/aria2/comix) or full profile
   --uosc                  Install MPV uosc and thumbfast stack
   --plymouth              Install Plymouth glitch theme and rebuild initramfs
+  --grub                  Install monochrome GRUB theme (GRUB only; skips other bootloaders)
   --flatpak               Configure Flatpak theme overrides
   --gsettings             Configure dark color-scheme and terminal in gsettings
   --services              Enable system and user services, Wi-Fi powersave, firewall
@@ -621,6 +666,7 @@ main() {
     local run_all=false
     local run_uosc=false
     local run_plymouth=false
+    local run_grub=false
     local run_flatpak=false
     local run_gsettings=false
     local run_services=false
@@ -656,6 +702,11 @@ main() {
                 ;;
             --plymouth)
                 run_plymouth=true
+                explicit_tasks=true
+                shift
+                ;;
+            --grub)
+                run_grub=true
                 explicit_tasks=true
                 shift
                 ;;
@@ -702,6 +753,8 @@ main() {
     if [[ "$explicit_tasks" != "true" ]]; then
         if [[ "$misc_profile" == "minimal" ]]; then
             run_uosc=true
+            run_plymouth=true
+            run_grub=true
             run_gsettings=true
             run_services=true
             run_yazi=true
@@ -714,6 +767,7 @@ main() {
     if [[ "$run_all" == "true" ]]; then
         run_uosc=true
         run_plymouth=true
+        run_grub=true
         run_flatpak=true
         run_gsettings=true
         run_services=true
@@ -727,7 +781,7 @@ main() {
         USER_HOME="$USER_HOME" "${SCRIPT_DIR}/hyprvibe-theme" sync-wallpapers 2>/dev/null || true
     fi
 
-    if [[ "$run_plymouth" == "true" || "$run_services" == "true" ]]; then
+    if [[ "$run_plymouth" == "true" || "$run_grub" == "true" || "$run_services" == "true" ]]; then
         log_info "Validating sudo credentials for miscellaneous tasks..."
         if ! sudo -v; then
             log_error "Sudo authorization failed."
@@ -740,6 +794,9 @@ main() {
     fi
     if [[ "$run_plymouth" == "true" ]]; then
         setup_plymouth_glitch
+    fi
+    if [[ "$run_grub" == "true" ]]; then
+        setup_grub_theme
     fi
     if [[ "$run_flatpak" == "true" ]]; then
         configure_flatpak_themes

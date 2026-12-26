@@ -65,6 +65,15 @@ resolve_hyprvibe_repo_dir() {
         realpath -m "$HYPRVIBE_TARGET_DIR"
         return 0
     fi
+    local repo_path_file="${XDG_STATE_HOME:-${resolved_home}/.local/state}/hyprvibe/repo.path"
+    if [[ -r "$repo_path_file" ]]; then
+        local recorded=""
+        recorded="$(tr -d '[:space:]' < "$repo_path_file")"
+        if [[ -n "$recorded" ]] && is_allowed_hyprvibe_dir "$recorded" "$resolved_home" && [[ -d "${recorded}/dotfiles" ]]; then
+            printf '%s\n' "$recorded"
+            return 0
+        fi
+    fi
     if [[ -d "${resolved_home}/.local/share/hyprvibe/dotfiles" && ! -d "${resolved_home}/hyprvibe/dotfiles" ]]; then
         printf '%s\n' "${resolved_home}/.local/share/hyprvibe"
         return 0

@@ -12,6 +12,9 @@ if [[ -r "$COMMON_LIB" ]]; then
 fi
 
 PLUGIN_NAME="Battery Conservation Mode"
+PLUGIN_TITLE="Battery Conservation Mode"
+PLUGIN_DESC="Laptop charge cap (Lenovo/ThinkPad/ASUS/Framework/Dell — hardware-dependent, may not work on all hardware)"
+PLUGIN_REQUIRES="laptop"
 
 log_info() {
     printf "[INFO] %s\n" "$1"

@@ -1,7 +1,8 @@
 # HyprVibe Minimal (Recommended / Unopinionated) Pacman Package List
-# Excludes gaming (steam/gamemode/gamescope/proton), plymouth, flatpak, aria2,
-# personal GUI apps (keepassxc/okular/gparted/guvcview), dev toolchains (rust/node/pyenv/gdb/typst),
+# Excludes gaming (steam/gamemode/gamescope/proton), flatpak, aria2,
+# personal GUI apps (keepassxc/gparted/guvcview), dev toolchains (rust/node/pyenv/gdb/typst),
 # and extra font/icon/cursor packs beyond HyprVibe defaults + Iron Man theme fonts.
+# Includes Plymouth glitch boot and GRUB monochrome theme (other bootloaders left untouched).
 # CPU microcode and GPU Vulkan/VAAPI drivers are auto-detected at install time.
 
 # Compositor, Wayland & Desktop Shell
@@ -41,6 +42,7 @@ jq
 libnotify
 ninja
 openssh
+plymouth
 rsync
 socat
 stow
@@ -125,6 +127,8 @@ qt5-svg
 qt5-wayland
 qt5ct
 qt6-5compat
+qt6-base
+qt6-declarative
 qt6-imageformats
 qt6-multimedia
 qt6-multimedia-ffmpeg

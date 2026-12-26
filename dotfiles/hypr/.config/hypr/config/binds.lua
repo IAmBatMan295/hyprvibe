@@ -61,7 +61,7 @@ hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("foot --override=main.pad=0x0 --overr
 hl.bind(mainMod .. " + W", hl.dsp.exec_cmd("quickshell ipc call hyprvibe.bar toggle"))
 hl.bind(
 	mainMod .. " + SHIFT + T",
-	hl.dsp.exec_cmd('command -v hyprvibe-theme >/dev/null 2>&1 && hyprvibe-theme menu || ([ -x "$HOME/hyprvibe/bin/hyprvibe-theme" ] && "$HOME/hyprvibe/bin/hyprvibe-theme" menu || "$HOME/.local/share/hyprvibe/bin/hyprvibe-theme" menu)'),
+	hl.dsp.exec_cmd('command -v hyprvibe-theme >/dev/null 2>&1 && hyprvibe-theme menu || "$HOME/.local/bin/hyprvibe-theme" menu'),
 	{ submap_universal = true }
 )
 hl.bind(

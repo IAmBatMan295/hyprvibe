@@ -25,6 +25,7 @@ mpv
 neovim
 papers
 playerctl
+plymouth
 qt6-5compat
 qt6-shadertools
 quickshell

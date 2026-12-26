@@ -20,8 +20,14 @@ QtObject {
   readonly property string globalShellPath: hvConfigDir + "/global-shell.toml"
   readonly property string hyprGlobalPath: hvConfigDir + "/hypr-global.lua"
   readonly property string currentThemePath: home + "/.local/state/hyprvibe/current/theme.name"
-  readonly property string repoThemesDir: Quickshell.env("HYPRVIBE_THEMES_DIR")
-    || (SystemCore.pathExists(home + "/hyprvibe/themes") ? (home + "/hyprvibe/themes") : (home + "/.local/share/hyprvibe/themes"))
+  readonly property string repoRoot: {
+    var envThemes = Quickshell.env("HYPRVIBE_THEMES_DIR")
+    if (envThemes) return ""
+    var recorded = String(SystemCore.readFileText(home + "/.local/state/hyprvibe/repo.path") || "").trim()
+    if (recorded && SystemCore.pathExists(recorded + "/themes")) return recorded
+    return SystemCore.pathExists(home + "/hyprvibe/themes") ? (home + "/hyprvibe") : (home + "/.local/share/hyprvibe")
+  }
+  readonly property string repoThemesDir: Quickshell.env("HYPRVIBE_THEMES_DIR") || (repoRoot + "/themes")
   readonly property string userThemesDir: home + "/.config/hyprvibe/themes"
   readonly property string themeOverridesDir: Quickshell.env("HYPRVIBE_THEME_OVERRIDES_DIR") || (hvConfigDir + "/theme-overrides")
 
@@ -489,16 +495,6 @@ QtObject {
     root.iconPacks = SystemCore.listInstalledIconPacks()
     root.cursorThemes = SystemCore.listInstalledCursorThemes()
     if (!monitorScaleProc.running) monitorScaleProc.running = true
-
-    // Perform idempotent one-time legacy split migration if shell.toml or hypr-overrides.lua exists
-    var activeName = String(currentTheme || "").trim()
-    if (!activeName) {
-      var rawNm = SystemCore.readFileText(root.currentThemePath)
-      activeName = String(rawNm || "").trim() || (root.themes.length > 0 ? root.themes[0] : "monochrome")
-    }
-    if (SystemCore.migrateLegacySettings(root.hvConfigDir, activeName)) {
-      ThemeStore.loadUserShell("")
-    }
 
     var gShellRaw = SystemCore.readFileText(root.globalShellPath)
     root.globalShellOverrides = gShellRaw ? SystemCore.parseShellToml(gShellRaw) : ({})
@@ -1246,11 +1242,10 @@ QtObject {
   function _resolveThemeCli() {
     var candidates = [
       home + "/.local/bin/hyprvibe-theme",
-      home + "/hyprvibe/bin/hyprvibe-theme",
-      home + "/.local/share/hyprvibe/bin/hyprvibe-theme"
+      repoRoot ? (repoRoot + "/bin/hyprvibe-theme") : ""
     ]
     for (var i = 0; i < candidates.length; i++) {
-      if (SystemCore.pathExists(candidates[i])) return candidates[i]
+      if (candidates[i] && SystemCore.pathExists(candidates[i])) return candidates[i]
     }
     return "hyprvibe-theme"
   }

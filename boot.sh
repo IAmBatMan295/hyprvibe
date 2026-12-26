@@ -43,10 +43,15 @@ command -v git >/dev/null 2>&1 || missing_boot+=(git)
 command -v gum >/dev/null 2>&1 || missing_boot+=(gum)
 if (( ${#missing_boot[@]} > 0 )); then
     printf '\033[0;90m[INFO]\033[0m Bootstrapping %s...\n' "${missing_boot[*]}"
-    sudo pacman -Sy --needed --noconfirm "${missing_boot[@]}" || {
-        # gum is optional; retry with git alone if mirror is temporarily missing gum
-        command -v git >/dev/null 2>&1 || sudo pacman -Sy --needed --noconfirm git
-    }
+    if [[ -r /dev/tty ]]; then
+        sudo pacman -Sy --needed --noconfirm "${missing_boot[@]}" </dev/tty || {
+            command -v git >/dev/null 2>&1 || sudo pacman -Sy --needed --noconfirm git </dev/tty
+        }
+    else
+        sudo pacman -Sy --needed --noconfirm "${missing_boot[@]}" || {
+            command -v git >/dev/null 2>&1 || sudo pacman -Sy --needed --noconfirm git
+        }
+    fi
 fi
 
 if [[ -d "${TARGET_DIR}/.git" ]]; then
@@ -64,4 +69,7 @@ else
     fi
 fi
 
+if [[ ! -t 0 && -r /dev/tty ]]; then
+    exec bash "${TARGET_DIR}/bin/install.sh" "$@" </dev/tty
+fi
 exec bash "${TARGET_DIR}/bin/install.sh" "$@"

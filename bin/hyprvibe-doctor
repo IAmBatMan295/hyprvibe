@@ -157,6 +157,7 @@ check_symlinks_and_state() {
   check_symlink_target "${TARGET_HOME}/.zshrc" "~/.zshrc" 1
   check_symlink_target "${TARGET_HOME}/.gtkrc-2.0" "~/.gtkrc-2.0" 1
   check_symlink_target "${TARGET_HOME}/.local/bin/btop" "~/.local/bin/btop" 1
+  check_symlink_target "${TARGET_HOME}/.local/bin/hyprvibe-theme" "~/.local/bin/hyprvibe-theme" 1
   if [[ -L "${TARGET_HOME}/.config/aria2" || -d "${TARGET_HOME}/.config/aria2" ]]; then
     check_symlink_target "${TARGET_HOME}/.config/aria2" "~/.config/aria2" 1
     check_symlink_target "${TARGET_HOME}/.local/bin/hyprvibe-aria2d" "~/.local/bin/hyprvibe-aria2d" 1

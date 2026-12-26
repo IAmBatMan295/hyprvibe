@@ -67,73 +67,75 @@ fi
 echo "  Validating theme backgrounds before renaming..."
 echo ""
 
-if ! python3 - "$THEMES_DIR" << 'EOF'
-import os
-import sys
-
-themes_dir = sys.argv[1]
-if not os.path.isdir(themes_dir):
-    sys.exit(f"  Directory not found: {themes_dir}")
-
-VALID_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
-invalid_entries = []
-theme_batches = []
-
-for theme in sorted(os.listdir(themes_dir)):
-    bg_dir = os.path.join(themes_dir, theme, "backgrounds")
-    if not os.path.isdir(bg_dir):
-        continue
-
-    files = []
-    for entry in sorted(os.listdir(bg_dir)):
-        if entry.startswith("."):
+declare -a invalid_entries=()
+declare -a theme_names=()
+shopt -s nullglob
+for tdir in "$THEMES_DIR"/*; do
+    [[ -d "$tdir" ]] || continue
+    bg_dir="${tdir}/backgrounds"
+    [[ -d "$bg_dir" ]] || continue
+    theme_names+=("$(basename "$tdir")")
+    for entry in "$bg_dir"/*; do
+        [[ -e "$entry" ]] || continue
+        if [[ ! -f "$entry" ]]; then
+            invalid_entries+=("$entry")
             continue
-        full_path = os.path.join(bg_dir, entry)
-        if not os.path.isfile(full_path):
-            invalid_entries.append(full_path)
-            continue
-        ext = os.path.splitext(entry)[1].lower()
-        if ext not in VALID_EXTS:
-            invalid_entries.append(full_path)
-            continue
-        files.append(entry)
+        fi
+        ext="${entry##*.}"
+        case "${ext,,}" in
+            jpg|jpeg|png|webp) ;;
+            *) invalid_entries+=("$entry") ;;
+        esac
+    done
+done
+shopt -u nullglob
 
-    if files:
-        theme_batches.append((theme, bg_dir, files))
-
-if invalid_entries:
-    print("  Non-image file(s) detected in theme backgrounds:", file=sys.stderr)
-    for bad in invalid_entries:
-        print(f"    - {bad}", file=sys.stderr)
-    print("  Aborting before renaming any files.", file=sys.stderr)
-    sys.exit(1)
-
-total = 0
-for theme, bg_dir, files in theme_batches:
-    print(f"  [{theme}] Renaming {len(files)} wallpaper(s)...")
-
-    # Phase 1: Temporary names to prevent collision
-    temp_files = []
-    for i, fname in enumerate(files, 1):
-        ext = os.path.splitext(fname)[1]
-        temp_name = f"__tmp_renaming_{theme}_{i}{ext}"
-        src = os.path.join(bg_dir, fname)
-        dst = os.path.join(bg_dir, temp_name)
-        os.rename(src, dst)
-        temp_files.append((dst, ext))
-
-    # Phase 2: Standardized names
-    for i, (temp_path, ext) in enumerate(temp_files, 1):
-        final_name = f"{theme}-{i}{ext}"
-        final_path = os.path.join(bg_dir, final_name)
-        os.rename(temp_path, final_path)
-        total += 1
-
-print(f"\n  ✅ All {total} theme wallpapers standardized successfully.")
-EOF
-then
+if (( ${#invalid_entries[@]} > 0 )); then
+    echo "  Non-image file(s) detected in theme backgrounds:" >&2
+    for bad in "${invalid_entries[@]}"; do
+        echo "    - ${bad}" >&2
+    done
+    echo "  Aborting before renaming any files." >&2
     helper_fail "Non-image file(s) found in theme backgrounds; nothing was renamed."
 fi
+
+total=0
+mapfile -t sorted_themes < <(printf '%s\n' "${theme_names[@]}" | LC_ALL=C sort)
+for theme in "${sorted_themes[@]}"; do
+    [[ -n "$theme" ]] || continue
+    bg_dir="${THEMES_DIR}/${theme}/backgrounds"
+    mapfile -t files < <(
+        shopt -s nullglob
+        for f in "$bg_dir"/*; do
+            [[ -f "$f" ]] && basename "$f"
+        done | LC_ALL=C sort
+    )
+    (( ${#files[@]} == 0 )) && continue
+
+    echo "  [${theme}] Renaming ${#files[@]} wallpaper(s)..."
+
+    # Phase 1: Temporary names to prevent collision
+    declare -a temp_paths=()
+    declare -a temp_exts=()
+    idx=0
+    for fname in "${files[@]}"; do
+        idx=$((idx + 1))
+        ext=".${fname##*.}"
+        temp_path="${bg_dir}/__tmp_renaming_${theme}_${idx}${ext}"
+        mv -f -- "${bg_dir}/${fname}" "$temp_path"
+        temp_paths+=("$temp_path")
+        temp_exts+=("$ext")
+    done
+
+    # Phase 2: Standardized names
+    for i in "${!temp_paths[@]}"; do
+        final_path="${bg_dir}/${theme}-$((i + 1))${temp_exts[$i]}"
+        mv -f -- "${temp_paths[$i]}" "$final_path"
+        total=$((total + 1))
+    done
+done
+
+printf '\n  %b[✓]%b All %d theme wallpapers standardized successfully.\n' "${CLR_GREEN}" "${CLR_RESET}" "$total"
 
 helper_notify normal "Successfully standardized theme wallpapers"
 helper_wait_for_q "  Press 'q' to close..."
