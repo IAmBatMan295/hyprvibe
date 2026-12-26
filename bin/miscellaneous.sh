@@ -420,7 +420,7 @@ setup_grub_theme() {
     local tmp_grub
     tmp_grub="$(mktemp "${TMP_DIR}/grub.default.XXXXXX")"
     awk -v theme_path="$grub_theme_txt" '
-    BEGIN { set_theme = 0; set_gfx = 0; set_sub = 0 }
+    BEGIN { set_theme = 0; set_gfx = 0; set_sub = 0; set_cn = 0; set_ch = 0 }
     {
         if (/^[[:space:]]*#?[[:space:]]*GRUB_THEME=/) {
             if (!set_theme) {
@@ -447,16 +447,52 @@ setup_grub_theme() {
             }
             next
         }
+        if (/^[[:space:]]*#?[[:space:]]*GRUB_COLOR_NORMAL=/) {
+            if (!set_cn) {
+                print "GRUB_COLOR_NORMAL=\"light-gray/black\""
+                set_cn = 1
+            }
+            next
+        }
+        if (/^[[:space:]]*#?[[:space:]]*GRUB_COLOR_HIGHLIGHT=/) {
+            if (!set_ch) {
+                print "GRUB_COLOR_HIGHLIGHT=\"black/light-gray\""
+                set_ch = 1
+            }
+            next
+        }
         print
     }
     END {
         if (!set_theme) print "GRUB_THEME=\"" theme_path "\""
         if (!set_gfx) print "GRUB_GFXMODE=auto"
         if (!set_sub) print "GRUB_DISABLE_SUBMENU=false"
+        if (!set_cn) print "GRUB_COLOR_NORMAL=\"light-gray/black\""
+        if (!set_ch) print "GRUB_COLOR_HIGHLIGHT=\"black/light-gray\""
     }
     ' "$GRUB_DEFAULT_FILE" > "$tmp_grub"
 
     _elevate_cmd "$GRUB_DEFAULT_FILE" install -m 644 "$tmp_grub" "$GRUB_DEFAULT_FILE"
+
+    # Silence "Booting '...' / Loading Linux ... / Loading initial ramdisk ..." text so
+    # selecting an entry transitions smoothly over solid black straight into Plymouth
+    # (while menu_color_normal/highlight above keep the E edit screen readable).
+    local grub_d_dir="${GRUB_D_DIR:-/etc/grub.d}"
+    if [[ -d "$grub_d_dir" ]]; then
+        local silent_hook="${grub_d_dir}/01_hyprvibe_silent"
+        local tmp_hook
+        tmp_hook="$(mktemp "${TMP_DIR}/grub.silent.XXXXXX")"
+        cat > "$tmp_hook" <<'EOF'
+#!/bin/sh
+# Keep boot-transition stdout ("Booting ...", "Loading Linux ...", "Loading initial ramdisk ...")
+# invisible on black so GRUB hands off cleanly to Plymouth without flashing text.
+cat <<'GRUBEOF'
+set color_normal=black/black
+set color_highlight=white/dark-gray
+GRUBEOF
+EOF
+        _elevate_cmd "$silent_hook" install -m 755 "$tmp_hook" "$silent_hook"
+    fi
 
     if command -v grub-mkconfig >/dev/null 2>&1; then
         log_info "Regenerating ${BOOT_DIR}/grub/grub.cfg..."
