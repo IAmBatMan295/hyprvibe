@@ -1,0 +1,18 @@
+#:schema https://yazi-rs.github.io/schemas/keymap.json
+
+[mgr]
+prepend_keymap = [
+	# Local block devices & partitions (mount.yazi via udisks2)
+	{ on = [ "M", "d" ], run = "plugin mount", desc = "Open disk mount manager" },
+
+	# Devices, phones (MTP/AFC), and network shares (gvfs.yazi via gio)
+	{ on = [ "M", "m" ], run = "plugin gvfs -- select-then-mount --jump",       desc = "Mount device/share and jump" },
+	{ on = [ "M", "M" ], run = "plugin gvfs -- select-then-mount",              desc = "Mount device/share" },
+	{ on = [ "M", "u" ], run = "plugin gvfs -- select-then-unmount",            desc = "Unmount device/share" },
+	{ on = [ "M", "e" ], run = "plugin gvfs -- select-then-unmount --eject",    desc = "Unmount and eject drive" },
+	{ on = [ "M", "j" ], run = "plugin gvfs -- jump-to-device --automount",     desc = "Jump to mounted device/share" },
+	{ on = [ "M", "b" ], run = "plugin gvfs -- jump-back-prev-cwd",             desc = "Jump back to previous folder" },
+	{ on = [ "M", "a" ], run = "plugin gvfs -- add-mount",                      desc = "Add GVFS mount URI (smb/sftp/etc)" },
+	{ on = [ "M", "E" ], run = "plugin gvfs -- edit-mount",                     desc = "Edit saved GVFS mount URI" },
+	{ on = [ "M", "r" ], run = "plugin gvfs -- remove-mount",                   desc = "Remove saved GVFS mount URI" },
+]

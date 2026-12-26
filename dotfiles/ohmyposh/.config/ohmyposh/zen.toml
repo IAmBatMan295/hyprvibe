@@ -1,0 +1,52 @@
+"$schema" = "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/schema.json"
+version = 4
+final_space = true
+console_title_template = '{{ .Shell }} in {{ .Folder }}'
+
+[[blocks]]
+type = 'prompt'
+alignment = 'left'
+newline = true
+
+  # EMPIRE EMBLEM
+  # [[blocks.segments]]
+  # type = 'text'
+  # style = 'plain'
+  # foreground = '#ffffff'
+  # background = 'transparent'
+  # template = '  '
+
+  # PATH BLOCK - shared lighter_background rectangle
+  [[blocks.segments]]
+  type = 'path'
+  style = 'diamond'
+  foreground = '#ffffff'
+  background = '#383838'
+  leading_diamond = ''
+  trailing_diamond = ''
+  template = ' {{ .Path }} '
+
+  [blocks.segments.options]
+  style = 'full'
+
+  # GIT BRANCH with icon (only shows in git repos)
+  [[blocks.segments]]
+  type = 'git'
+  style = 'diamond'
+  foreground = '#ffffff'
+  background = '#383838'
+  leading_diamond = ''
+  trailing_diamond = ''
+  template = '{{ .HEAD }}{{ if or (.Working.Changed) (.Staging.Changed) }}*{{ end }}{{ if or (gt .Behind 0) (gt .Ahead 0) }} {{ if gt .Behind 0 }}⇣{{ end }}{{ if gt .Ahead 0 }}⇡{{ end }}{{ end }} '
+
+  [blocks.segments.options]
+  branch_icon = ' '
+  fetch_status = true
+
+  # ARROW
+  # [[blocks.segments]]
+  # type = 'text'
+  # style = 'plain'
+  # foreground = '#ffffff'
+  # background = 'transparent'
+  # template = ' '

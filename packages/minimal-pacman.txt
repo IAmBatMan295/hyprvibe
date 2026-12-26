@@ -1,0 +1,144 @@
+# HyprVibe Minimal (Recommended / Unopinionated) Pacman Package List
+# Excludes gaming (steam/gamemode/gamescope/proton), plymouth, flatpak, aria2,
+# personal GUI apps (keepassxc/okular/gparted/guvcview), dev toolchains (rust/node/pyenv/gdb/typst),
+# and extra font/icon/cursor packs beyond HyprVibe defaults + Iron Man theme fonts.
+# CPU microcode and GPU Vulkan/VAAPI drivers are auto-detected at install time.
+
+# Compositor, Wayland & Desktop Shell
+awww
+cliphist
+dunst
+grim
+gpu-screen-recorder
+hypridle
+hyprland
+hyprland-qt-support
+hyprlock
+hyprsunset
+quickshell
+satty
+sddm
+slurp
+uwsm
+wl-clipboard
+xdg-desktop-portal-gtk
+xdg-desktop-portal-hyprland
+xdg-user-dirs
+xdg-utils
+xorg-xwayland
+
+# Launcher Engine Build & System Utilities
+base-devel
+chafa
+cmake
+cpupower
+ffmpegthumbnailer
+git
+gum
+inotify-tools
+iw
+jq
+libnotify
+ninja
+openssh
+rsync
+socat
+stow
+ufw
+ufw-extras
+v4l-utils
+zenity
+
+# Audio, Bluetooth, Network, Power & Storage
+alsa-utils
+bluez
+bluez-utils
+brightnessctl
+networkmanager
+nm-connection-editor
+pamixer
+pavucontrol
+pipewire-alsa
+pipewire-jack
+pipewire-pulse
+playerctl
+power-profiles-daemon
+udiskie
+udisks2
+upower
+wireplumber
+
+# Core Browser & File Manager
+7zip
+file-roller
+gvfs
+gvfs-afc
+gvfs-gphoto2
+gvfs-mtp
+librewolf
+papers
+thunar
+thunar-archive-plugin
+tumbler
+unrar
+unzip
+zip
+
+# Terminal, Shell & Editor Suite
+bat
+btop
+duf
+eza
+fd
+foot
+fzf
+github-cli
+lazygit
+nano
+nano-syntax-highlighting
+neovim
+ripgrep
+ripgrep-all
+tldr
+tmux
+yazi
+zoxide
+zsh
+
+# Music & Media Suite
+gthumb
+mpd
+mpdris2-git
+mpv
+rmpc
+sox
+yt-dlp
+
+# GTK / Qt Theming Runtime
+adw-gtk-theme
+gtk-layer-shell
+libadwaita
+nwg-look
+qt5-base
+qt5-declarative
+qt5-svg
+qt5-wayland
+qt5ct
+qt6-5compat
+qt6-imageformats
+qt6-multimedia
+qt6-multimedia-ffmpeg
+qt6-shadertools
+qt6-svg
+qt6-wayland
+qt6ct
+xcur2png
+
+# Core + Iron Man Theme Fonts
+noto-fonts
+noto-fonts-emoji
+otf-monaspace-nerd
+ttf-0xproto-nerd
+ttf-jetbrains-mono-nerd
+ttf-nerd-fonts-symbols
+ttf-nerd-fonts-symbols-common

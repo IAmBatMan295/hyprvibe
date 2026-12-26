@@ -1,0 +1,9 @@
+[roles]
+heading = "Orbitron"
+body = "Oxanium"
+mono = "MonaspiceKr Nerd Font"
+clock = "Audiowide"
+
+[apps]
+terminal = "0xProto Nerd Font"
+gtk = "Oxanium"

@@ -1,0 +1,1284 @@
+#!/usr/bin/env bash
+
+# HyprVibe Theme Dispatcher CLI
+# Manages active theme state and renders dynamic component configs
+
+set -euo pipefail
+
+REAL_SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${REAL_SCRIPT}")" && pwd)"
+ROOT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+THEME_LIB="${SCRIPT_DIR}/lib/theme-engine.sh"
+
+if [[ ! -r "$THEME_LIB" ]]; then
+    echo "Error: Missing theme engine library: $THEME_LIB" >&2
+    exit 1
+fi
+
+# shellcheck disable=SC1090
+source "$THEME_LIB"
+
+THEMES_DIR="${THEMES_DIR:-${ROOT_DIR}/themes}"
+USER_THEMES_DIR="${USER_THEMES_DIR:-${HOME}/.config/hyprvibe/themes}"
+THEME_OVERRIDES_DIR="${HYPRVIBE_THEME_OVERRIDES_DIR:-${USER_HOME:-$HOME}/.config/hyprvibe/theme-overrides}"
+TEMPLATES_DIR="${TEMPLATES_DIR:-${ROOT_DIR}/templates/themed}"
+STATE_DIR="${STATE_DIR:-${HOME}/.local/state/hyprvibe/current}"
+
+# Guard real SDDM/dconf state when tests or scripts run with an isolated sandbox HOME.
+REAL_USER_HOME=""
+if command -v getent >/dev/null 2>&1; then
+    REAL_USER_HOME="$(getent passwd "${UID}" 2>/dev/null | cut -d: -f6 || true)"
+fi
+IS_SANDBOX_HOME=0
+if [[ -n "$REAL_USER_HOME" && "${HOME%/}" != "${REAL_USER_HOME%/}" ]]; then
+    IS_SANDBOX_HOME=1
+fi
+if [[ -z "${SDDM_THEME_DIR+x}" ]]; then
+    if (( IS_SANDBOX_HOME == 1 )); then
+        SDDM_THEME_DIR=""
+    else
+        SDDM_THEME_DIR="/usr/share/sddm/themes/hyprvibe"
+    fi
+fi
+if [[ -z "${REPO_SDDM_DIR+x}" ]]; then
+    if (( IS_SANDBOX_HOME == 1 )); then
+        REPO_SDDM_DIR=""
+    else
+        REPO_SDDM_DIR="${ROOT_DIR}/dotfiles/sddm/themes/hyprvibe"
+    fi
+fi
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/hyprvibe-theme-${UID}.lock"
+
+usage() {
+    cat << EOF
+Usage: hyprvibe-theme <command> [arguments]
+
+Commands:
+  list                 List all available themes
+  current              Show currently active theme name
+  get <color_key>      Print resolved color value for active theme
+  set <theme_name>     Apply specified theme across all components
+  sync-appearance      Sync dynamic GTK & Dunst corner radius and fonts
+  help                 Show this help message
+EOF
+}
+
+cmd_list() {
+    local -A seen=()
+    local dir tname
+
+    for dir in "$THEMES_DIR" "$USER_THEMES_DIR"; do
+        if [[ -d "$dir" ]]; then
+            for theme_path in "$dir"/*; do
+                if [[ -d "$theme_path" && -f "$theme_path/colors.toml" ]]; then
+                    tname="$(basename "$theme_path")"
+                    if [[ -z "${seen[$tname]:-}" ]]; then
+                        echo "$tname"
+                        seen["$tname"]=1
+                    fi
+                fi
+            done
+        fi
+    done
+}
+
+cmd_current() {
+    if [[ -f "${STATE_DIR}/theme.name" ]]; then
+        cat "${STATE_DIR}/theme.name"
+    else
+        echo "monochrome"
+    fi
+}
+
+cmd_get() {
+    local key="${1:-}"
+    if [[ -z "$key" ]]; then
+        echo "Error: Key required. Usage: hyprvibe-theme get <color_key>" >&2
+        return 1
+    fi
+
+    local current_theme resolved="" theme_name="" target_dir=""
+    current_theme="$(cmd_current)"
+    resolved="$(resolve_theme_target "$current_theme" || true)"
+    if [[ -n "$resolved" ]]; then
+        IFS=$'\t' read -r theme_name target_dir <<<"$resolved"
+    else
+        theme_name="$current_theme"
+    fi
+
+    local current_colors="${STATE_DIR}/colors.toml"
+    if [[ ! -f "$current_colors" ]]; then
+        if [[ -n "$target_dir" && -f "${target_dir}/colors.toml" ]]; then
+            current_colors="${target_dir}/colors.toml"
+        else
+            current_colors="${THEMES_DIR}/${current_theme}/colors.toml"
+        fi
+    fi
+
+    if [[ -f "$current_colors" ]]; then
+        load_colors_file "$current_colors"
+        local ov_root
+        ov_root="$(_overrides_dir_for)"
+        local -a font_sources=()
+        if [[ -n "$target_dir" && -f "${target_dir}/fonts.toml" ]]; then
+            font_sources+=("${target_dir}/fonts.toml")
+        elif [[ -f "${STATE_DIR}/fonts.toml" ]]; then
+            font_sources+=("${STATE_DIR}/fonts.toml")
+        fi
+        if [[ -n "$theme_name" && -f "${ov_root}/${theme_name}/fonts.toml" ]]; then
+            font_sources+=("${ov_root}/${theme_name}/fonts.toml")
+        fi
+        load_fonts_file "${font_sources[@]}"
+        get_theme_color "$key"
+    else
+        echo "Error: No active colors file found" >&2
+        return 1
+    fi
+}
+
+resolve_theme_target() {
+    local query="$1"
+    local norm_q dir candidate cname norm_c
+    # 1. Exact directory match first (preserves underscores like tokyo_night)
+    for dir in "$USER_THEMES_DIR" "$THEMES_DIR"; do
+        if [[ -d "${dir}/${query}" && -f "${dir}/${query}/colors.toml" ]]; then
+            printf '%s\t%s\n' "$query" "${dir}/${query}"
+            return 0
+        fi
+    done
+
+    # 2. Case/separator-normalized match (handles "Tokyo Night" -> "tokyo_night" or "forest-green")
+    norm_q="$(printf '%s' "$query" | tr '[:upper:]' '[:lower:]' | tr ' _' '--')"
+    for dir in "$USER_THEMES_DIR" "$THEMES_DIR"; do
+        [[ -d "$dir" ]] || continue
+        for candidate in "$dir"/*; do
+            [[ -d "$candidate" && -f "${candidate}/colors.toml" ]] || continue
+            cname="$(basename "$candidate")"
+            norm_c="$(printf '%s' "$cname" | tr '[:upper:]' '[:lower:]' | tr ' _' '--')"
+            if [[ "$norm_c" == "$norm_q" ]]; then
+                printf '%s\t%s\n' "$cname" "$candidate"
+                return 0
+            fi
+        done
+    done
+    return 1
+}
+
+sync_sddm_target() {
+    local target_root="$1"
+    local bg_src="$2"
+    local accent="$3" bg_col="$4" fg_col="$5" muted="$6" err_col="$7" border_col="$8"
+    local sddm_font="${9:-JetBrainsMono Nerd Font}"
+    local sddm_heading_font="${10:-$sddm_font}"
+    local sddm_icon_font="${11:-Symbols Nerd Font}"
+    local sddm_clock_font="${12:-$sddm_heading_font}"
+    local sddm_rounding="${13:-0}"
+    [[ -n "$target_root" && -d "$target_root" ]] || return 0
+
+    local bg_name="default-bg.jpg"
+    local assets_dir="${target_root}/assets"
+    if [[ -n "$bg_src" && -f "$bg_src" ]]; then
+        local ext="${bg_src##*.}"
+        ext="${ext,,}"
+        [[ "$ext" == "jpeg" || "$ext" == "jpg" || "$ext" == "png" || "$ext" == "webp" ]] || ext="jpg"
+        bg_name="default-bg.${ext}"
+        [[ -d "$assets_dir" || ! -w "$target_root" ]] || mkdir -p "$assets_dir" 2>/dev/null || true
+        if [[ -d "$assets_dir" && -w "$assets_dir" ]]; then
+            chmod 755 "$assets_dir" 2>/dev/null || true
+            local tmp_bg
+            tmp_bg="$(mktemp "${assets_dir}/.bg.XXXXXX")"
+            if cp -f "$bg_src" "$tmp_bg" 2>/dev/null; then
+                chmod 644 "$tmp_bg" 2>/dev/null || true
+                rm -f "${assets_dir}"/default-bg.* 2>/dev/null || true
+                mv -f "$tmp_bg" "${assets_dir}/${bg_name}" 2>/dev/null || rm -f "$tmp_bg"
+            else
+                rm -f "$tmp_bg"
+            fi
+        fi
+    elif [[ -d "$assets_dir" ]]; then
+        local existing_bg
+        shopt -s nullglob
+        for existing_bg in "${assets_dir}"/default-bg.*; do
+            bg_name="$(basename "$existing_bg")"
+            break
+        done
+        shopt -u nullglob
+    fi
+
+    local conf_path="${target_root}/theme.conf"
+    local conf_body="[General]
+background=assets/${bg_name}
+blurRadius=50
+accentColor=${accent}
+surfaceColor=${bg_col}
+textColor=${fg_col}
+mutedColor=${muted}
+errorColor=${err_col}
+borderColor=${border_col}
+fontFamily=${sddm_font}
+headingFontFamily=${sddm_heading_font}
+clockFontFamily=${sddm_clock_font}
+iconFontFamily=${sddm_icon_font}
+fontSize=13
+cornerRadius=${sddm_rounding}"
+
+    if [[ -w "$target_root" ]]; then
+        local tmp_conf
+        tmp_conf="$(mktemp "${target_root}/.theme.conf.XXXXXX" 2>/dev/null || true)"
+        if [[ -n "$tmp_conf" ]]; then
+            printf '%s\n' "$conf_body" > "$tmp_conf"
+            chmod 644 "$tmp_conf" 2>/dev/null || true
+            mv -f "$tmp_conf" "$conf_path" 2>/dev/null || rm -f "$tmp_conf"
+        fi
+    elif [[ -w "$conf_path" ]]; then
+        printf '%s\n' "$conf_body" > "$conf_path" 2>/dev/null || true
+        chmod 644 "$conf_path" 2>/dev/null || true
+    fi
+}
+
+parse_shell_corner_radius() {
+    local f="$1"
+    [[ -r "$f" ]] || return 1
+    awk '
+        {
+            line = $0
+            sub(/[[:space:]]*#.*/, "", line)
+        }
+        line ~ /^[[:space:]]*\[/ {
+            in_corner = (line ~ /^[[:space:]]*\[corner\][[:space:]]*$/)
+            next
+        }
+        in_corner && line ~ /^[[:space:]]*radius[[:space:]]*=/ {
+            sub(/^[^=]*=/, "", line)
+            gsub(/[[:space:]"\047]/, "", line)
+            if (line ~ /^-?[0-9]+$/) {
+                print line
+                found = 1
+                exit 0
+            }
+        }
+        END { exit(found ? 0 : 1) }
+    ' "$f"
+}
+
+atomic_write_if_changed() {
+    local target_path="$1"
+    local content="$2"
+    local dir base tmp_f
+    dir="$(dirname "$target_path")"
+    base="$(basename "$target_path")"
+    mkdir -p "$dir" 2>/dev/null || return 0
+    tmp_f="$(mktemp "${dir}/.${base}.XXXXXX" 2>/dev/null || true)"
+    if [[ -n "$tmp_f" ]]; then
+        printf '%s' "$content" > "$tmp_f"
+        if [[ -r "$target_path" ]] && cmp -s "$tmp_f" "$target_path"; then
+            rm -f "$tmp_f"
+            return 0
+        fi
+        chmod 644 "$tmp_f" 2>/dev/null || true
+        mv -f "$tmp_f" "$target_path" 2>/dev/null || rm -f "$tmp_f"
+    fi
+}
+
+parse_toml_sec_prop() {
+    local f="$1" target_sec="$2" want="$3"
+    [[ -r "$f" ]] || return 1
+    awk -v tsec="$target_sec" -v key="$want" '
+        function strip_comment(s,    i, n, ch, q, esc, out) {
+            n = length(s)
+            q = ""
+            esc = 0
+            out = ""
+            for (i = 1; i <= n; i++) {
+                ch = substr(s, i, 1)
+                if (q != "") {
+                    out = out ch
+                    if (esc) {
+                        esc = 0
+                    } else if (ch == "\\" && q == "\"") {
+                        esc = 1
+                    } else if (ch == q) {
+                        q = ""
+                    }
+                } else {
+                    if (ch == "#") break
+                    if (ch == "\"" || ch == "\047") q = ch
+                    out = out ch
+                }
+            }
+            return out
+        }
+        {
+            line = strip_comment($0)
+        }
+        line ~ /^[[:space:]]*\[/ {
+            sec = line
+            sub(/^[[:space:]]*\[/, "", sec)
+            sub(/\][[:space:]]*$/, "", sec)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", sec)
+            in_sec = (sec == tsec)
+            next
+        }
+        in_sec {
+            eq = index(line, "=")
+            if (eq > 0) {
+                k = substr(line, 1, eq - 1)
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", k)
+                if (k == key) {
+                    val = substr(line, eq + 1)
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+                    if ((substr(val, 1, 1) == "\"" && substr(val, length(val), 1) == "\"") || (substr(val, 1, 1) == "\047" && substr(val, length(val), 1) == "\047")) {
+                        qch = substr(val, 1, 1)
+                        val = substr(val, 2, length(val) - 2)
+                        if (qch == "\"") {
+                            gsub(/\\"/, "\"", val)
+                            gsub(/\\\\/, "\\", val)
+                        }
+                    }
+                    if (val != "") {
+                        print val
+                        found = 1
+                        exit 0
+                    }
+                }
+            }
+        }
+        END { exit(found ? 0 : 1) }
+    ' "$f"
+}
+
+parse_shell_font_prop() {
+    parse_toml_sec_prop "$1" "font" "$2"
+}
+
+_active_theme_slug() {
+    if [[ -r "${STATE_DIR}/theme.name" ]]; then
+        local t
+        t="$(<"${STATE_DIR}/theme.name")"
+        t="${t//[[:space:]]/}"
+        [[ -n "$t" ]] && { printf '%s\n' "$t"; return 0; }
+    fi
+    return 1
+}
+
+_overrides_dir_for() {
+    local user_home="${USER_HOME:-$HOME}"
+    printf '%s\n' "${HYPRVIBE_THEME_OVERRIDES_DIR:-${user_home}/.config/hyprvibe/theme-overrides}"
+}
+
+_resolve_effective_font_prop() {
+    local want_sec="$1" want_key="$2" fallback="$3"
+    local user_home="${USER_HOME:-$HOME}"
+    local ov_root tname="" v=""
+    ov_root="$(_overrides_dir_for)"
+    tname="$(_active_theme_slug || true)"
+    if [[ -n "$tname" ]]; then
+        v="$(parse_toml_sec_prop "${ov_root}/${tname}/fonts.toml" "$want_sec" "$want_key" || true)"
+    fi
+    if [[ -z "$v" ]]; then
+        v="$(parse_toml_sec_prop "${STATE_DIR}/fonts.toml" "$want_sec" "$want_key" || true)"
+    fi
+    if [[ -z "$v" && -n "$tname" ]]; then
+        local tdir_res=""
+        tdir_res="$(resolve_theme_target "$tname" || true)"
+        if [[ -n "$tdir_res" ]]; then
+            local tdir="${tdir_res#*$'\t'}"
+            v="$(parse_toml_sec_prop "${tdir}/fonts.toml" "$want_sec" "$want_key" || true)"
+        fi
+    fi
+    # Legacy shell.toml fallback for pre-migration installations
+    if [[ -z "$v" ]]; then
+        v="$(parse_shell_font_prop "${user_home}/.config/hyprvibe/shell.toml" "family" || parse_shell_font_prop "${STATE_DIR}/shell.toml" "family" || true)"
+    fi
+    printf '%s\n' "${v:-$fallback}"
+}
+
+_resolve_effective_base_size() {
+    local user_home="${USER_HOME:-$HOME}"
+    local global_shell="${user_home}/.config/hyprvibe/global-shell.toml"
+    local ov_root tname="" v=""
+    if [[ -r "$global_shell" ]]; then
+        v="$(parse_shell_font_prop "$global_shell" "base-size" || true)"
+    fi
+    if [[ -z "$v" ]]; then
+        ov_root="$(_overrides_dir_for)"
+        tname="$(_active_theme_slug || true)"
+        if [[ -n "$tname" ]]; then
+            v="$(parse_shell_font_prop "${ov_root}/${tname}/theme.toml" "base-size" || true)"
+        fi
+    fi
+    if [[ -z "$v" ]]; then
+        v="$(parse_shell_font_prop "${STATE_DIR}/shell.toml" "base-size" || parse_shell_font_prop "${user_home}/.config/hyprvibe/shell.toml" "base-size" || true)"
+    fi
+    [[ "$v" =~ ^[0-9]+$ ]] || v=14
+    printf '%s\n' "$v"
+}
+
+resolve_window_rounding() {
+    local user_home="${USER_HOME:-$HOME}"
+    local hypr_global="${user_home}/.config/hyprvibe/hypr-global.lua"
+    local hypr_overrides="${user_home}/.config/hyprvibe/hypr-overrides.lua"
+    local r=""
+    if [[ -r "$hypr_global" ]]; then
+        r="$(sed -n 's/^-- hyprvibe-settings:.*"rounding":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$hypr_global" | head -n 1)"
+    fi
+    if [[ -z "$r" ]]; then
+        r="$(_get_hypr_rounding)"
+    fi
+    if [[ -z "$r" && -r "$hypr_overrides" ]]; then
+        r="$(sed -n 's/^-- hyprvibe-settings:.*"rounding":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$hypr_overrides" | head -n 1)"
+    fi
+    if [[ -z "$r" || ! "$r" =~ ^-?[0-9]+$ || "$r" -lt 0 ]]; then
+        r=0
+    fi
+    printf '%s\n' "$r"
+}
+
+_icon_theme_exists() {
+    local name="$1"
+    [[ -n "$name" ]] || return 1
+    local user_home="${USER_HOME:-$HOME}"
+    local raw_dirs="${HYPRVIBE_ICON_DIRS:-${user_home}/.local/share/icons:${user_home}/.icons:/usr/share/icons}"
+    local -a icon_dirs=()
+    local IFS=':'
+    read -ra icon_dirs <<< "$raw_dirs"
+    local d
+    for d in "${icon_dirs[@]}"; do
+        [[ -n "$d" ]] || continue
+        [[ -f "${d}/${name}/index.theme" ]] && return 0
+    done
+    return 1
+}
+
+_cursor_theme_exists() {
+    local name="$1"
+    [[ -n "$name" ]] || return 1
+    local user_home="${USER_HOME:-$HOME}"
+    local raw_dirs="${HYPRVIBE_ICON_DIRS:-${user_home}/.local/share/icons:${user_home}/.icons:/usr/share/icons}"
+    local -a icon_dirs=()
+    local IFS=':'
+    read -ra icon_dirs <<< "$raw_dirs"
+    local d
+    for d in "${icon_dirs[@]}"; do
+        [[ -n "$d" ]] || continue
+        [[ -d "${d}/${name}/cursors" || -d "${d}/${name}/hyprcursors" ]] && return 0
+    done
+    return 1
+}
+
+resolve_cursor_theme_name() {
+    local user_home="${USER_HOME:-$HOME}"
+    local cfg_home="${user_home}/.config"
+    if [[ -n "${XDG_CONFIG_HOME:-}" && "$XDG_CONFIG_HOME" == "${user_home}/"* ]]; then
+        cfg_home="$XDG_CONFIG_HOME"
+    fi
+
+    local candidate=""
+    local global_shell="${cfg_home}/hyprvibe/global-shell.toml"
+    if [[ -r "$global_shell" ]]; then
+        candidate="$(parse_toml_sec_prop "$global_shell" "cursor" "theme" || true)"
+        candidate="${candidate#"${candidate%%[![:space:]]*}"}"
+        candidate="${candidate%"${candidate##*[![:space:]]}"}"
+        if [[ -n "$candidate" ]] && _cursor_theme_exists "$candidate"; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    fi
+
+    printf 'Simp1e\n'
+}
+
+resolve_cursor_size() {
+    local user_home="${USER_HOME:-$HOME}"
+    local cfg_home="${user_home}/.config"
+    if [[ -n "${XDG_CONFIG_HOME:-}" && "$XDG_CONFIG_HOME" == "${user_home}/"* ]]; then
+        cfg_home="$XDG_CONFIG_HOME"
+    fi
+
+    local candidate=""
+    local global_shell="${cfg_home}/hyprvibe/global-shell.toml"
+    if [[ -r "$global_shell" ]]; then
+        candidate="$(parse_toml_sec_prop "$global_shell" "cursor" "size" || true)"
+        candidate="${candidate//[^0-9]/}"
+        if [[ -n "$candidate" ]] && (( candidate >= 16 && candidate <= 64 )); then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    fi
+
+    printf '22\n'
+}
+
+resolve_icon_theme_name() {
+    local icon_file="${1:-}"
+    local user_home="${USER_HOME:-$HOME}"
+    local cfg_home="${user_home}/.config"
+    if [[ -n "${XDG_CONFIG_HOME:-}" && "$XDG_CONFIG_HOME" == "${user_home}/"* ]]; then
+        cfg_home="$XDG_CONFIG_HOME"
+    fi
+
+    local candidate=""
+    local global_shell="${cfg_home}/hyprvibe/global-shell.toml"
+    if [[ -r "$global_shell" ]]; then
+        candidate="$(parse_toml_sec_prop "$global_shell" "icons" "base" || true)"
+        candidate="${candidate#"${candidate%%[![:space:]]*}"}"
+        candidate="${candidate%"${candidate##*[![:space:]]}"}"
+        if [[ -n "$candidate" ]] && _icon_theme_exists "$candidate"; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    fi
+
+    candidate=""
+    if [[ -n "$icon_file" && -f "$icon_file" && -s "$icon_file" ]]; then
+        candidate="$(<"$icon_file")"
+        candidate="${candidate#"${candidate%%[![:space:]]*}"}"
+        candidate="${candidate%"${candidate##*[![:space:]]}"}"
+    fi
+    if [[ -n "$candidate" ]] && _icon_theme_exists "$candidate"; then
+        printf '%s\n' "$candidate"
+    elif _icon_theme_exists "Flat-Remix-Grey-Dark"; then
+        printf 'Flat-Remix-Grey-Dark\n'
+    else
+        printf 'Adwaita\n'
+    fi
+}
+
+sync_gtk_appearance() {
+    local user_home="${USER_HOME:-$HOME}"
+    local cfg_home="${user_home}/.config"
+    if [[ -n "${XDG_CONFIG_HOME:-}" && "$XDG_CONFIG_HOME" == "${user_home}/"* ]]; then
+        cfg_home="$XDG_CONFIG_HOME"
+    fi
+    local colors_file="${STATE_DIR}/colors.toml"
+
+    [[ -f "$colors_file" ]] || return 0
+    load_colors_file "$colors_file"
+
+    local font_family base_px pt_size
+    font_family="$(_resolve_effective_font_prop "apps" "gtk" "")"
+    if [[ -z "$font_family" ]]; then
+        font_family="$(_resolve_effective_font_prop "roles" "body" "JetBrainsMono Nerd Font")"
+    fi
+    base_px="$(_resolve_effective_base_size)"
+    pt_size=$(( (base_px * 3 + 2) / 4 ))
+    (( pt_size < 8 )) && pt_size=8
+    (( pt_size > 18 )) && pt_size=18
+
+    local r
+    r="$(resolve_window_rounding)"
+
+    local win_r="$r"
+    # Concentric inner radii so controls/buttons/menus nest cleanly inside padded windows/dialogs
+    local ctrl_r=0
+    local small_r=0
+    local switch_r=0
+    if (( r > 0 )); then
+        ctrl_r=$(( r > 4 ? r - 4 : (r > 2 ? r - 1 : r) ))
+        (( ctrl_r > 8 )) && ctrl_r=8
+        small_r=$(( ctrl_r > 4 ? 4 : (ctrl_r > 1 ? ctrl_r / 2 : 1) ))
+        switch_r=999
+    fi
+
+    local safe_font="${font_family//\"/}"
+    local gtk_app_css="window,
+dialog,
+messagedialog,
+popover,
+menu,
+tooltip {
+    font-family: \"${safe_font}\", sans-serif;
+    font-size: ${pt_size}pt;
+}
+
+window.background,
+dialog.background,
+messagedialog.background {
+    border-radius: ${win_r}px;
+}
+
+decoration,
+popover > contents,
+menu,
+tooltip,
+tooltip.background {
+    border-radius: ${win_r}px;
+}
+
+button,
+button:focus,
+button:hover,
+button:active,
+button.default,
+button.suggested-action,
+button.destructive-action,
+messagedialog .dialog-action-area button,
+entry,
+entry:focus,
+spinbutton,
+combobox > box > button.combo,
+menuitem,
+menu menuitem,
+menuitem:hover,
+menubar > item,
+modelbutton,
+modelbutton:hover,
+popover modelbutton,
+.card,
+card,
+row,
+listbox row,
+selection,
+notebook tab,
+headerbar,
+frame > border {
+    border-radius: ${ctrl_r}px;
+    -gtk-outline-radius: ${ctrl_r}px;
+}
+
+/* Keep sidebar Places/Devices/Network rows sharp & edge-to-edge regardless of rounding */
+treeview.view,
+treeview.view:selected,
+treeview.view:hover,
+.shortcuts-pane treeview,
+.shortcuts-pane treeview:selected,
+.shortcuts-pane treeview:hover,
+placessidebar row,
+placessidebar row:selected,
+placessidebar row:hover {
+    border-radius: 0;
+    -gtk-outline-radius: 0;
+}
+
+check,
+radio,
+scrollbar slider,
+progressbar,
+progressbar > trough,
+progressbar > trough > progress,
+scale > trough,
+scale > trough > highlight,
+scale slider,
+scale > trough > slider {
+    border-radius: ${small_r}px;
+}
+
+switch,
+switch > slider {
+    border-radius: ${switch_r}px;
+}
+"
+    atomic_write_if_changed "${STATE_DIR}/gtk-appearance.css" "$gtk_app_css"
+    atomic_write_if_changed "${STATE_DIR}/hyprlock-rounding.conf" "\$theme_rounding = ${r}"$'\n'
+
+    local icon_theme cursor_theme cursor_size
+    icon_theme="$(resolve_icon_theme_name "${STATE_DIR}/theme/icons.theme")"
+    icon_theme="${icon_theme:-Adwaita}"
+    cursor_theme="$(resolve_cursor_theme_name)"
+    cursor_theme="${cursor_theme:-Simp1e}"
+    cursor_size="$(resolve_cursor_size)"
+    cursor_size="${cursor_size:-22}"
+
+    local mode gtk_theme_name gtk_dark_pref="1"
+    mode="$(get_theme_color "mode" "dark")"
+    if [[ "$mode" == "light" ]]; then
+        gtk_theme_name="adw-gtk3"
+        gtk_dark_pref="0"
+    else
+        gtk_theme_name="adw-gtk3-dark"
+        gtk_dark_pref="1"
+    fi
+
+    local safe_cursor="${cursor_theme//\"/}"
+    local gtkrc_body="gtk-theme-name=\"${gtk_theme_name}\"
+gtk-icon-theme-name=\"${icon_theme}\"
+gtk-cursor-theme-name=\"${safe_cursor}\"
+gtk-cursor-theme-size=${cursor_size}
+gtk-font-name=\"${font_family} ${pt_size}\"
+gtk-application-prefer-dark-theme=${gtk_dark_pref}
+"
+    atomic_write_if_changed "${STATE_DIR}/gtkrc-2.0" "$gtkrc_body"
+    atomic_write_if_changed "${STATE_DIR}/hypr-cursor.lua" "hl.env(\"XCURSOR_THEME\", \"${safe_cursor}\")
+hl.env(\"HYPRCURSOR_THEME\", \"${safe_cursor}\")
+hl.env(\"XCURSOR_SIZE\", \"${cursor_size}\")
+hl.env(\"HYPRCURSOR_SIZE\", \"${cursor_size}\")
+"
+
+    local data_home="${user_home}/.local/share"
+    if [[ -n "${XDG_DATA_HOME:-}" && "$XDG_DATA_HOME" == "${user_home}/"* ]]; then
+        data_home="$XDG_DATA_HOME"
+    fi
+    atomic_write_if_changed "${data_home}/icons/default/index.theme" "[Icon Theme]
+Inherits=${safe_cursor}
+"
+
+    _run_gsettings_set "org.gnome.desktop.interface" "font-name" "${font_family} ${pt_size}"
+    _run_gsettings_set "org.gnome.desktop.interface" "icon-theme" "$icon_theme"
+    _run_gsettings_set "org.gnome.desktop.interface" "cursor-theme" "$cursor_theme"
+    _run_gsettings_set "org.gnome.desktop.interface" "cursor-size" "$cursor_size"
+
+    if command -v hyprctl >/dev/null 2>&1 && pgrep -x Hyprland >/dev/null 2>&1; then
+        hyprctl setcursor "$cursor_theme" "$cursor_size" >/dev/null 2>&1 || true
+    fi
+
+    # Restart persistent GTK portal daemon so Zenity/file-chooser dialogs pick up new gtk.css live
+    if (( IS_SANDBOX_HOME == 0 )) && command -v systemctl >/dev/null 2>&1; then
+        if systemctl --user is-active --quiet xdg-desktop-portal-gtk.service 2>/dev/null; then
+            systemctl --user restart --no-block xdg-desktop-portal-gtk.service >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
+sync_librewolf_appearance() {
+    local tpl_dir="${ROOT_DIR}/templates/librewolf"
+    local tpl_file="${tpl_dir}/librewolf-tokens.css.tpl"
+    local colors_file="${STATE_DIR}/colors.toml"
+
+    [[ -f "$tpl_file" && -f "$colors_file" ]] || return 0
+    load_colors_file "$colors_file"
+
+    local font_ui font_mono r win_r ctrl_r small_r pill_r mode scheme dark_txt light_txt
+    font_ui="$(_resolve_effective_font_prop "apps" "gtk" "")"
+    if [[ -z "$font_ui" ]]; then
+        font_ui="$(_resolve_effective_font_prop "roles" "body" "JetBrainsMono Nerd Font")"
+    fi
+    font_mono="$(_resolve_effective_font_prop "roles" "mono" "JetBrainsMono Nerd Font")"
+
+    r="$(resolve_window_rounding)"
+    win_r="$r"
+    ctrl_r=$(( r > 6 ? 6 : r ))
+    small_r=$(( r > 4 ? 4 : r ))
+    pill_r=0
+    (( r > 0 )) && pill_r=9999
+
+    mode="$(get_theme_color "mode" "dark")"
+    if [[ "$mode" == "light" ]]; then
+        scheme="light"
+        dark_txt="$(get_theme_color "foreground" "#11111b")"
+        light_txt="$(get_theme_color "background" "#ffffff")"
+    else
+        scheme="dark"
+        dark_txt="$(get_theme_color "darker_background" "#11111b")"
+        light_txt="$(get_theme_color "bright_foreground" "#ffffff")"
+    fi
+
+    THEME_COLORS[librewolf_font_ui]="${font_ui//\"/}"
+    THEME_COLORS[librewolf_font_mono]="${font_mono//\"/}"
+    THEME_COLORS[librewolf_win_r]="$win_r"
+    THEME_COLORS[librewolf_ctrl_r]="$ctrl_r"
+    THEME_COLORS[librewolf_small_r]="$small_r"
+    THEME_COLORS[librewolf_pill_r]="$pill_r"
+    THEME_COLORS[librewolf_scheme]="$scheme"
+    THEME_COLORS[librewolf_on_accent]="$(contrast_text_on_hex "$(get_theme_color "accent" "#a63232")" "$dark_txt" "$light_txt")"
+
+    local user_home="${USER_HOME:-$HOME}"
+    render_template "$tpl_file" "${STATE_DIR}/librewolf-tokens.css"
+    link_librewolf_profile_files "$tpl_dir" "${STATE_DIR}" "$user_home"
+}
+
+_effective_dbus_addr() {
+    if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+        printf '%s\n' "$DBUS_SESSION_BUS_ADDRESS"
+        return 0
+    fi
+    if (( IS_SANDBOX_HOME == 0 )); then
+        local bus_sock="${XDG_RUNTIME_DIR:-/run/user/${UID}}/bus"
+        if [[ -S "$bus_sock" ]]; then
+            printf 'unix:path=%s\n' "$bus_sock"
+            return 0
+        fi
+    fi
+    return 1
+}
+
+_run_gsettings_set() {
+    local schema="$1" key="$2" val="$3"
+    local gs_bin="" bus_addr=""
+    gs_bin="$(command -v gsettings 2>/dev/null || true)"
+    [[ -n "$gs_bin" ]] || return 0
+    bus_addr="$(_effective_dbus_addr || true)"
+    [[ -n "$bus_addr" ]] || return 0
+    if (( IS_SANDBOX_HOME == 1 )) && [[ "$gs_bin" == /usr/* ]]; then
+        GSETTINGS_BACKEND=memory DBUS_SESSION_BUS_ADDRESS="$bus_addr" "$gs_bin" set "$schema" "$key" "$val" 2>/dev/null || true
+    else
+        DBUS_SESSION_BUS_ADDRESS="$bus_addr" "$gs_bin" set "$schema" "$key" "$val" 2>/dev/null || true
+    fi
+}
+
+_sync_sddm_from_state() {
+    local bg_src="${1:-}"
+    local colors_file="${STATE_DIR}/colors.toml"
+    [[ -f "$colors_file" ]] || return 0
+    load_colors_file "$colors_file"
+
+    local sddm_accent sddm_bg_col sddm_fg_col sddm_muted sddm_error sddm_border
+    local sddm_font sddm_heading_font sddm_clock_font sddm_icon_font
+    sddm_accent="$(get_theme_color "accent" "#a1a0fa")"
+    sddm_bg_col="$(get_theme_color "background" "#1e1e2e")"
+    sddm_fg_col="$(get_theme_color "foreground" "#cdd6f4")"
+    sddm_muted="$(get_theme_color "muted" "#9795c4")"
+    sddm_error="$(get_theme_color "red" "#f38ba8")"
+    sddm_border="$(get_theme_color "selection" "#45475a")"
+    sddm_font="$(_resolve_effective_font_prop "roles" "body" "${THEME_COLORS[font_body]:-JetBrainsMono Nerd Font}")"
+    sddm_heading_font="$(_resolve_effective_font_prop "roles" "heading" "${THEME_COLORS[font_heading]:-$sddm_font}")"
+    sddm_clock_font="$(_resolve_effective_font_prop "roles" "clock" "${THEME_COLORS[font_clock]:-$sddm_heading_font}")"
+    sddm_icon_font="Symbols Nerd Font"
+    if command -v fc-match >/dev/null 2>&1; then
+        local _matched_icon_fam
+        _matched_icon_fam="$(fc-match -f '%{family}\n' "Symbols Nerd Font" 2>/dev/null || true)"
+        if [[ "${_matched_icon_fam,,}" != *"symbols nerd font"* ]]; then
+            sddm_icon_font="JetBrainsMono Nerd Font"
+        fi
+    fi
+
+    local sddm_rounding
+    sddm_rounding="$(resolve_window_rounding)"
+    sync_sddm_target "$REPO_SDDM_DIR" "$bg_src" "$sddm_accent" "$sddm_bg_col" "$sddm_fg_col" "$sddm_muted" "$sddm_error" "$sddm_border" "$sddm_font" "$sddm_heading_font" "$sddm_icon_font" "$sddm_clock_font" "$sddm_rounding"
+    sync_sddm_target "$SDDM_THEME_DIR" "$bg_src" "$sddm_accent" "$sddm_bg_col" "$sddm_fg_col" "$sddm_muted" "$sddm_error" "$sddm_border" "$sddm_font" "$sddm_heading_font" "$sddm_icon_font" "$sddm_clock_font" "$sddm_rounding"
+}
+
+cmd_sync_appearance() {
+    exec 9>"$LOCK_FILE"
+    flock 9
+    mkdir -p "$STATE_DIR"
+    sync_dunst_corner_radius
+    reload_dunst_daemon "$_DUNST_LAST_FONT" "${_DUNST_CFG_CHANGED:-0}"
+    sync_gtk_appearance
+    sync_librewolf_appearance
+    _sync_sddm_from_state ""
+    flock -u 9
+}
+
+_dunst_matching_pids() {
+    local target_home="${USER_HOME:-$HOME}"
+    local pid="" pid_home=""
+    for pid in $(pgrep -x dunst 2>/dev/null || true); do
+        [[ "$pid" =~ ^[0-9]+$ ]] || continue
+        if [[ -r "/proc/${pid}/environ" ]]; then
+            pid_home="$(tr '\0' '\n' < "/proc/${pid}/environ" 2>/dev/null | sed -n 's/^HOME=//p' | head -n 1 || true)"
+            if [[ -n "$pid_home" && "$pid_home" != "$target_home" ]]; then
+                continue
+            fi
+        fi
+        printf '%s\n' "$pid"
+    done
+}
+
+_dunst_needs_restart() {
+    local pid="$1"
+    local dunst_font="${2:-}"
+    [[ -d "/proc/${pid}" ]] || return 1
+    if [[ -r "/proc/${pid}/maps" ]] && grep -qE '/fontconfig/.*\(deleted\)' "/proc/${pid}/maps" 2>/dev/null; then
+        return 0
+    fi
+    if [[ -n "$dunst_font" ]] && command -v fc-match >/dev/null 2>&1; then
+        local font_file=""
+        font_file="$(fc-match -f '%{file}' "$dunst_font" 2>/dev/null || true)"
+        if [[ -n "$font_file" && -e "$font_file" && "$font_file" -nt "/proc/${pid}" ]]; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+_restart_dunst_daemon() {
+    local pids=("$@")
+    if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet dunst 2>/dev/null; then
+        systemctl --user restart dunst >/dev/null 2>&1 && return 0 || true
+    fi
+    local pid="" i=""
+    for pid in "${pids[@]}"; do
+        [[ -d "/proc/${pid}" ]] || continue
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    for pid in "${pids[@]}"; do
+        for ((i = 0; i < 20; i++)); do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.05
+        done
+    done
+    local fresh_pids=""
+    fresh_pids="$(_dunst_matching_pids)"
+    if [[ -z "$fresh_pids" ]] && command -v dunst >/dev/null 2>&1; then
+        if command -v setsid >/dev/null 2>&1; then
+            HOME="${USER_HOME:-$HOME}" setsid -f dunst 9>&- </dev/null >/dev/null 2>&1 || true
+        else
+            HOME="${USER_HOME:-$HOME}" dunst 9>&- </dev/null >/dev/null 2>&1 &
+        fi
+    fi
+}
+
+# Long-running Dunst keeps its startup Pango/Fontconfig cache across `dunstctl reload`.
+# Reload normally to keep RAM notification history; restart cleanly when font caches go stale.
+reload_dunst_daemon() {
+    local dunst_font="${1:-}"
+    local force_reload="${2:-1}"
+    [[ "${HYPRVIBE_NO_DAEMONS:-0}" == "1" ]] && return 0
+
+    local pids=() pid=""
+    while IFS= read -r pid; do
+        [[ -n "$pid" ]] && pids+=("$pid")
+    done < <(_dunst_matching_pids)
+    (( ${#pids[@]} > 0 )) || return 0
+
+    local stale=0
+    for pid in "${pids[@]}"; do
+        if _dunst_needs_restart "$pid" "$dunst_font"; then
+            stale=1
+            break
+        fi
+    done
+
+    if (( stale == 1 )); then
+        _restart_dunst_daemon "${pids[@]}"
+        return 0
+    fi
+
+    if (( force_reload == 1 )) && command -v dunstctl >/dev/null 2>&1; then
+        if ! timeout 2 dunstctl reload >/dev/null 2>&1; then
+            _restart_dunst_daemon "${pids[@]}"
+        fi
+    fi
+}
+
+sync_dunst_corner_radius() {
+    local user_home="${USER_HOME:-$HOME}"
+    local dunst_dir="${user_home}/.config/dunst/dunstrc.d"
+    local dunst_override="${dunst_dir}/99-hyprvibe-settings.conf"
+
+    local r
+    r="$(resolve_window_rounding)"
+    if (( r < 0 )); then r=0; fi
+    local pb_r=0
+    if (( r > 0 )); then
+        pb_r=$(( r < 4 ? r : 4 ))
+    fi
+
+    local dunst_font dunst_base pt_size
+    dunst_font="$(_resolve_effective_font_prop "roles" "body" "JetBrainsMono Nerd Font")"
+    dunst_base="$(_resolve_effective_base_size)"
+    pt_size=$(( (dunst_base * 3 + 2) / 4 ))
+    (( pt_size < 8 )) && pt_size=8
+    (( pt_size > 18 )) && pt_size=18
+
+    local desired
+    printf -v desired '[global]\n    corner_radius = %d\n    progress_bar_corner_radius = %d\n    font = %s %d\n' "$r" "$pb_r" "$dunst_font" "$pt_size"
+
+    _DUNST_LAST_FONT="$dunst_font"
+    _DUNST_CFG_CHANGED=0
+    mkdir -p "$dunst_dir" 2>/dev/null || return 0
+    if [[ -r "$dunst_override" ]] && [[ "$(<"$dunst_override")" == "${desired%$'\n'}" ]]; then
+        return 0
+    fi
+    local tmp_dunst
+    tmp_dunst="$(mktemp "${dunst_dir}/.99-hyprvibe-settings.XXXXXX" 2>/dev/null || true)"
+    if [[ -n "$tmp_dunst" ]]; then
+        printf '%s' "$desired" > "$tmp_dunst"
+        chmod 644 "$tmp_dunst" 2>/dev/null || true
+        mv -f "$tmp_dunst" "$dunst_override" 2>/dev/null || rm -f "$tmp_dunst"
+        _DUNST_CFG_CHANGED=1
+    fi
+}
+
+_HYPR_ROUNDING_CACHED=0
+_HYPR_ROUNDING_VAL=""
+_get_hypr_rounding() {
+    if (( _HYPR_ROUNDING_CACHED == 0 )); then
+        _HYPR_ROUNDING_CACHED=1
+        _HYPR_ROUNDING_VAL=""
+        if command -v hyprctl >/dev/null 2>&1; then
+            local raw_json
+            raw_json="$(hyprctl -j getoption decoration:rounding 2>/dev/null || true)"
+            if [[ -n "$raw_json" ]]; then
+                _HYPR_ROUNDING_VAL="$(sed -n 's/.*"int"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' <<< "$raw_json" | head -n 1)"
+            fi
+        fi
+    fi
+    printf '%s' "$_HYPR_ROUNDING_VAL"
+}
+
+cmd_set() {
+    local requested_name="${1:-}"
+    if [[ -z "$requested_name" ]]; then
+        echo "Error: Theme name required. Usage: hyprvibe-theme set <theme_name>" >&2
+        return 1
+    fi
+
+    local resolved="" theme_name="" target_dir=""
+    if ! resolved="$(resolve_theme_target "$requested_name")"; then
+        echo "Error: Theme '$requested_name' does not exist." >&2
+        return 1
+    fi
+    IFS=$'\t' read -r theme_name target_dir <<<"$resolved"
+    local ov_root
+    ov_root="$(_overrides_dir_for)"
+    local ov_dir="${ov_root}/${theme_name}"
+
+    # Acquire lock to prevent concurrent writes
+    exec 9>"$LOCK_FILE"
+    flock 9
+
+    mkdir -p "$STATE_DIR"
+
+    # Load palette + fonts (theme defaults + user per-theme overrides) & render templates atomically
+    load_colors_file "${target_dir}/colors.toml"
+    load_fonts_file "${target_dir}/fonts.toml" "${ov_dir}/fonts.toml"
+    local term_base="" term_pt=12
+    term_base="$(parse_shell_font_prop "${USER_HOME:-$HOME}/.config/hyprvibe/global-shell.toml" "base-size" || parse_shell_font_prop "${ov_dir}/theme.toml" "base-size" || parse_shell_font_prop "${target_dir}/defaults.toml" "base-size" || true)"
+    [[ "$term_base" =~ ^[0-9]+$ ]] || term_base=14
+    term_pt=$(( term_base > 2 ? term_base - 2 : 8 ))
+    (( term_pt < 8 )) && term_pt=8
+    (( term_pt > 20 )) && term_pt=20
+    THEME_COLORS[font_terminal_size]="$term_pt"
+    render_all_templates "$TEMPLATES_DIR" "$STATE_DIR"
+    write_effective_fonts_toml "${STATE_DIR}/fonts.toml"
+
+    # Structurally merge theme visual defaults + user per-theme overrides onto shell.toml & hypr-theme.lua
+    merge_theme_toml_to_shell "${STATE_DIR}/shell.toml" "${STATE_DIR}/shell.toml" "${target_dir}/defaults.toml" "${ov_dir}/theme.toml"
+    render_hypr_theme_lua "${STATE_DIR}/hypr-theme.lua" "${target_dir}/defaults.toml" "${ov_dir}/theme.toml"
+
+    # Atomically update colors.toml & theme.name (keeps file watchers consistent)
+    local tmp_colors tmp_name
+    tmp_colors="$(mktemp "${STATE_DIR}/.colors.toml.XXXXXX")"
+    cp "${target_dir}/colors.toml" "$tmp_colors"
+    chmod 644 "$tmp_colors" 2>/dev/null || true
+    mv -f "$tmp_colors" "${STATE_DIR}/colors.toml"
+
+    tmp_name="$(mktemp "${STATE_DIR}/.theme.name.XXXXXX")"
+    printf '%s\n' "$theme_name" > "$tmp_name"
+    chmod 644 "$tmp_name" 2>/dev/null || true
+    mv -f "$tmp_name" "${STATE_DIR}/theme.name"
+    ln -sfn "$target_dir" "${STATE_DIR}/theme"
+
+    # Sync theme backgrounds as symlinks to ~/Pictures/Current-Wallpapers;
+    # signal wallpaper-changer.sh only AFTER Hyprland/Quickshell/Dunst reloads finish
+    # so hyprctl reload doesn't stall awww-daemon's transition mid-animation.
+    local wall_dir="${USER_HOME:-$HOME}/Pictures/Current-Wallpapers"
+    local -a _theme_bgs=()
+    if [[ -d "${target_dir}/backgrounds" ]]; then
+        shopt -s nullglob
+        _theme_bgs=("${target_dir}/backgrounds"/*.{jpg,jpeg,png,webp})
+        shopt -u nullglob
+        if (( ${#_theme_bgs[@]} > 0 )); then
+            mkdir -p "$wall_dir"
+            find "$wall_dir" -maxdepth 1 \( -type f -o -type l \) -delete
+            local bg
+            for bg in "${_theme_bgs[@]}"; do
+                ln -sfn "$bg" "${wall_dir}/$(basename "$bg")"
+            done
+        fi
+    fi
+
+    # Sync SDDM theme background and colors (preserving actual image extension)
+    local sddm_bg=""
+    if [[ -d "${target_dir}/backgrounds" ]]; then
+        shopt -s nullglob
+        local sddm_bgs=("${target_dir}/backgrounds"/*.{jpg,jpeg,png,webp})
+        shopt -u nullglob
+        if (( ${#sddm_bgs[@]} > 0 )); then
+            sddm_bg="${sddm_bgs[$((RANDOM % ${#sddm_bgs[@]}))]}"
+        fi
+    fi
+
+    # Run independent desktop reloads in parallel (keep Hyprland reload ahead of rounding-dependent syncs)
+    local -a _bg_pids=()
+
+    # GTK / GSettings retint (if desktop session active)
+    if [[ -n "$(_effective_dbus_addr || true)" ]] && command -v gsettings >/dev/null 2>&1; then
+        (
+            local mode icon_theme
+            mode="$(get_theme_color "mode" "dark")"
+            if [[ "$mode" == "light" ]]; then
+                _run_gsettings_set "org.gnome.desktop.interface" "color-scheme" "prefer-light"
+                _run_gsettings_set "org.gnome.desktop.interface" "gtk-theme" "adw-gtk3"
+            else
+                _run_gsettings_set "org.gnome.desktop.interface" "color-scheme" "prefer-dark"
+                _run_gsettings_set "org.gnome.desktop.interface" "gtk-theme" "adw-gtk3-dark"
+            fi
+            icon_theme="$(resolve_icon_theme_name "${target_dir}/icons.theme")"
+            _run_gsettings_set "org.gnome.desktop.interface" "icon-theme" "$icon_theme"
+        ) &
+        _bg_pids+=($!)
+    fi
+
+    # Push theme cleanly to running Quickshell once
+    if command -v quickshell >/dev/null 2>&1 && pgrep -x quickshell >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1; then
+        (
+            local colors_b64="" shell_b64=""
+            [[ -f "${STATE_DIR}/colors.toml" ]] && colors_b64="$(base64 -w0 "${STATE_DIR}/colors.toml" 2>/dev/null || true)"
+            [[ -f "${STATE_DIR}/shell.toml" ]] && shell_b64="$(base64 -w0 "${STATE_DIR}/shell.toml" 2>/dev/null || true)"
+            quickshell ipc call shell applyTheme "$colors_b64" "$shell_b64" >/dev/null 2>&1 || true
+        ) &
+        _bg_pids+=($!)
+    fi
+
+    # Reload Hyprland before reading effective rounding for Dunst/GTK/LibreWolf
+    if command -v hyprctl >/dev/null 2>&1 && pgrep -x Hyprland >/dev/null 2>&1; then
+        hyprctl reload >/dev/null 2>&1 || true
+        _HYPR_ROUNDING_CACHED=0
+        _HYPR_ROUNDING_VAL=""
+    fi
+
+    sync_dunst_corner_radius
+    sync_gtk_appearance
+    sync_librewolf_appearance
+    _sync_sddm_from_state "$sddm_bg" &
+    _bg_pids+=($!)
+    reload_dunst_daemon "$_DUNST_LAST_FONT" 1 &
+    _bg_pids+=($!)
+
+    local _wp
+    for _wp in "${_bg_pids[@]}"; do
+        wait "$_wp" 2>/dev/null || true
+    done
+
+    # Trigger wallpaper transition now that Hyprland, Quickshell, and Dunst have settled
+    if (( ${#_theme_bgs[@]} > 0 )); then
+        local changer_script="${USER_HOME:-$HOME}/.config/hypr/scripts/wallpaper-changer.sh"
+        local pid_file="${WALLPAPER_PID_FILE:-${XDG_RUNTIME_DIR:-/tmp/hyprvibe-${UID}}/hyprvibe-wallpaper-changer.pid}"
+        local wp_pid=""
+        if [[ -r "$pid_file" ]]; then
+            wp_pid="$(<"$pid_file")"
+            if [[ -z "$wp_pid" || ! "$wp_pid" =~ ^[0-9]+$ ]] || ! kill -0 "$wp_pid" 2>/dev/null; then
+                wp_pid=""
+            fi
+        fi
+        if [[ -z "$wp_pid" ]]; then
+            wp_pid="$(pgrep -f '(^|/)wallpaper-changer\.sh([[:space:]]|$)' 2>/dev/null | head -n 1 || true)"
+        fi
+
+        local need_start=0 signaled=0
+        if [[ -n "$wp_pid" ]]; then
+            if [[ -x "$changer_script" && -e "/proc/${wp_pid}" && "$changer_script" -nt "/proc/${wp_pid}" ]]; then
+                kill -TERM "$wp_pid" 2>/dev/null || true
+                local wait_i
+                for ((wait_i = 0; wait_i < 20; wait_i++)); do
+                    kill -0 "$wp_pid" 2>/dev/null || break
+                    sleep 0.05
+                done
+                need_start=1
+            else
+                kill -SIGUSR1 "$wp_pid" 2>/dev/null || true
+                signaled=1
+            fi
+        elif [[ -x "$changer_script" ]] && command -v awww >/dev/null 2>&1 && pgrep -x Hyprland >/dev/null 2>&1; then
+            need_start=1
+        fi
+
+        if (( need_start == 1 )); then
+            if command -v setsid >/dev/null 2>&1; then
+                setsid -f "$changer_script" 9>&- </dev/null >/dev/null 2>&1
+            else
+                "$changer_script" 9>&- </dev/null >/dev/null 2>&1 &
+            fi
+        elif (( signaled == 0 )) && command -v awww >/dev/null 2>&1 && pgrep -x Hyprland >/dev/null 2>&1; then
+            if ! pgrep -x awww-daemon >/dev/null 2>&1; then
+                awww-daemon >/dev/null 2>&1 &
+                sleep 0.1
+            fi
+            local rate="60"
+            if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+                rate=$(hyprctl monitors -j 2>/dev/null | jq -r '(([.[] | select(.focused == true)] | .[0]) // .[0] // empty) | .refreshRate // 60 | floor' 2>/dev/null || echo "60")
+            fi
+            awww img "${_theme_bgs[0]}" --transition-type random --transition-duration 1.2 --transition-fps "${rate:-60}" --resize crop 9>&- </dev/null >/dev/null 2>&1 &
+        fi
+    fi
+
+    if command -v tmux >/dev/null 2>&1 && pgrep -x tmux >/dev/null 2>&1; then
+        tmux source-file "${STATE_DIR}/tmux.conf" 2>/dev/null || true
+    fi
+
+    # Reload active Neovim instances (theme-sync guards against double reload via disk_theme check)
+    if command -v nvim >/dev/null 2>&1 && pgrep -x nvim >/dev/null 2>&1; then
+        shopt -s nullglob
+        local sock
+        for sock in "${XDG_RUNTIME_DIR:-/tmp}"/nvim.*.0 "${XDG_RUNTIME_DIR:-/tmp}"/nvim* /tmp/nvim*/0; do
+            if [[ -S "$sock" && -O "$sock" ]]; then
+                timeout 1 nvim --server "$sock" --remote-send '<Cmd>doautocmd FocusGained<CR>' 2>/dev/null || true
+            fi
+        done
+        shopt -u nullglob
+    fi
+
+    flock -u 9
+    echo "Theme '$theme_name' applied successfully."
+}
+
+format_theme_title() {
+    local name="$1"
+    local spaced="${name//[-_]/ }"
+    local word out=""
+    for word in $spaced; do
+        word="${word,,}"
+        out+="${out:+ }${word^}"
+    done
+    printf '%s' "$out"
+}
+
+cmd_menu() {
+    local raw_themes current
+    raw_themes="$(cmd_list)"
+    current="$(cmd_current)"
+
+    local menu_tsv=""
+    local -A TITLE_TO_SLUG=()
+    local line title flag row
+    while IFS= read -r line; do
+        [[ -z "$line" ]] && continue
+        title="$(format_theme_title "$line")"
+        TITLE_TO_SLUG["$title"]="$line"
+        flag=""
+        [[ "$line" == "$current" ]] && flag="active"
+        row="${line}"$'\t'"${title}"$'\t\t\t\t'"${flag}"
+        if [[ -z "$menu_tsv" ]]; then
+            menu_tsv="$row"
+        else
+            menu_tsv+=$'\n'"${row}"
+        fi
+    done <<< "$raw_themes"
+
+    local selected=""
+    selected="$(printf '%s\n' "$menu_tsv" | hyprvibe-dmenu -dmenu --preset theme --mode search --input-format tsv -select "$current" 2>/dev/null || true)"
+    selected="${selected//$'\r'/}"
+
+    if [[ -n "$selected" ]]; then
+        local resolved_slug="${TITLE_TO_SLUG[$selected]:-$selected}"
+        cmd_set "$resolved_slug"
+    fi
+}
+
+main() {
+    local cmd="${1:-}"
+    shift || true
+
+    case "$cmd" in
+        list)
+            cmd_list "$@"
+            ;;
+        current)
+            cmd_current "$@"
+            ;;
+        get)
+            cmd_get "$@"
+            ;;
+        set)
+            cmd_set "$@"
+            ;;
+        sync-appearance)
+            cmd_sync_appearance "$@"
+            ;;
+        menu)
+            cmd_menu "$@"
+            ;;
+        help|--help|-h|"")
+            usage
+            ;;
+        *)
+            echo "Unknown command: $cmd" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"

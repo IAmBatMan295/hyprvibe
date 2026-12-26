@@ -1,0 +1,9 @@
+[roles]
+heading = "JetBrainsMono Nerd Font"
+body = "JetBrainsMono Nerd Font"
+mono = "JetBrainsMono Nerd Font"
+clock = "JetBrainsMono Nerd Font"
+
+[apps]
+terminal = "JetBrainsMono Nerd Font"
+gtk = "JetBrainsMono Nerd Font"

@@ -1,0 +1,14 @@
+# HyprVibe Minimal (Recommended / Unopinionated) AUR Package List
+# Core shell prompt, defaults (Flat-Remix icons, Simp1e cursors), Iron Man theme fonts,
+# ReplayGain tagger, LocalSend, and HyprVibe visual utilities.
+
+audiowide-font
+flat-remix
+hyprshade
+localsend-bin
+lutgen-bin
+oh-my-posh-bin
+rsgain
+ttf-orbitron
+ttf-oxanium
+xcursor-simp1e
