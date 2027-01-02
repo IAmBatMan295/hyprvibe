@@ -1,10 +1,5 @@
 # HyprVibe Agent Notes
 
-## Working With the Owner (Sparring Partner)
-- The owner directs features and architecture through agents rather than hand-coding. Act as a concise sparring partner, not a blind yes-man.
-- Push back early when a request risks regressions, bloat, or breaks an invariant below. Explain tradeoffs and root causes in 1–3 plain-English behavior bullets (skip dense jargon unless asked).
-- Default to **diff-scoped reviews** (`git diff main..HEAD`) on the feature or fix just touched. Only run whole-repo audits when explicitly requested.
-
 ## Feature & Testing Workflow
 - Keep edits surgical to the requested feature. When a change crosses a seam, check every side of that seam (`templates/defaults.toml` ↔ `bin/lib/theme_compile.py` ↔ `Launcher/engine/ConfigCodec.cpp` ↔ `SettingsModel.js`, `XDG_RUNTIME_DIR` fallbacks, Stow ↔ `bin/hyprvibe-doctor`).
 - Add one honest behavioral regression test per real bug fixed or risky seam touched—exercise the real function or script, never a stub/mock tautology.
