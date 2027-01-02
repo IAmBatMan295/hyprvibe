@@ -1,0 +1,11 @@
+audiowide-font
+flat-remix
+localsend-bin
+lutgen-bin
+oh-my-posh-bin
+quintom-cursor-theme-git
+rsgain
+tela-icon-theme
+ttf-orbitron
+ttf-oxanium
+xcursor-simp1e

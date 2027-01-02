@@ -1,0 +1,42 @@
+#:schema https://yazi-rs.github.io/schemas/yazi.json
+
+[mgr]
+ratio          = [ 1, 4, 3 ]
+sort_dir_first = true
+sort_sensitive = false
+linemode       = "size"
+show_hidden    = true
+scrolloff      = 5
+
+[opener]
+edit = [
+	{ run = '${EDITOR:-nvim} %s', block = true, desc = "Edit" },
+]
+open = [
+	{ run = 'gio open %s', orphan = true, desc = "Open (GIO / Thunar default)" },
+]
+
+[open]
+rules = [
+	# Web pages open in browser (matching Thunar/mimeapps.list), not editor
+	{ mime = "text/html", use = [ "open", "edit" ] },
+	{ mime = "application/xhtml+xml", use = [ "open", "edit" ] },
+
+	# Text, code & config open blocking in the current terminal
+	{ mime = "text/*", use = [ "edit", "open" ] },
+	{ mime = "application/{json,toml,yaml,x-yaml,xml,javascript,typescript,x-shellscript,x-sh,x-desktop,x-zerosize}", use = [ "edit", "open" ] },
+
+	# Everything else matches Thunar 1:1 via GLib/GIO (images, video, audio, PDFs, archives, GVFS)
+	{ url = "*", use = [ "open", "edit" ] },
+]
+
+[plugin]
+# Avoid heavy preloading/previewing inside mounted remote/GVFS/removable locations
+prepend_preloaders = [
+	{ url = "/run/user/*/gvfs/**/*", run = "noop" },
+	{ url = "/run/media/*/**/*",     run = "noop" },
+]
+prepend_previewers = [
+	{ url = "/run/user/*/gvfs/**/*", run = "noop" },
+	{ url = "/run/media/*/**/*",     run = "noop" },
+]

@@ -1,0 +1,39 @@
+/* Shared Nova design-system tokens (included into userChrome.css and userContent.css). */
+--color-accent-primary: var(--hv-accent) !important;
+--color-accent-primary-hover: color-mix(in srgb, var(--hv-accent) 85%, var(--hv-bright-fg)) !important;
+--color-accent-primary-active: color-mix(in srgb, var(--hv-accent) 75%, var(--hv-fg)) !important;
+--color-accent-primary-selected: var(--hv-accent) !important;
+--focus-outline-color: var(--hv-accent) !important;
+
+--background-color-canvas: var(--hv-bg) !important;
+--background-color-box: var(--hv-dark-bg) !important;
+--background-color-box-info: var(--hv-darker-bg) !important;
+--text-color: var(--hv-fg) !important;
+--text-color-deemphasized: var(--hv-muted) !important;
+--border-color: color-mix(in srgb, var(--hv-muted) 50%, transparent) !important;
+--border-color-deemphasized: color-mix(in srgb, var(--hv-muted) 34%, transparent) !important;
+--border-color-interactive: color-mix(in srgb, var(--hv-muted) 66%, transparent) !important;
+
+--border-radius-xsmall: var(--hv-small-radius) !important;
+--border-radius-small: var(--hv-small-radius) !important;
+--border-radius-medium: var(--hv-ctrl-radius) !important;
+--border-radius-large: var(--hv-radius) !important;
+--border-radius-xlarge: var(--hv-radius) !important;
+--border-radius-circle: var(--hv-pill-radius) !important;
+--button-border-radius: var(--hv-ctrl-radius) !important;
+--popup-border-radius: var(--hv-radius) !important;
+--panel-border-radius: var(--hv-radius) !important;
+--panel-menuitem-border-radius: var(--hv-small-radius) !important;
+
+--popup-background-color: var(--hv-dark-bg) !important;
+--panel-background-color: var(--hv-dark-bg) !important;
+--sidebar-background-color: var(--hv-dark-bg) !important;
+--dialog-border-color: color-mix(in srgb, var(--hv-accent) 68%, transparent) !important;
+
+--button-border-color: color-mix(in srgb, var(--hv-muted) 65%, transparent) !important;
+--button-background-color-hover: color-mix(in srgb, var(--hv-selection) 56%, transparent) !important;
+--button-background-color-active: var(--hv-selection) !important;
+--button-background-color-primary: var(--hv-accent) !important;
+--button-text-color-primary: var(--hv-on-accent) !important;
+
+scrollbar-color: color-mix(in srgb, var(--hv-muted) 65%, transparent) transparent !important;

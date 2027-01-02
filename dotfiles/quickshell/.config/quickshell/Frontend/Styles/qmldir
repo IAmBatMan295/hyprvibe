@@ -1,0 +1,4 @@
+module qs.Frontend.Styles
+singleton BarStyle 1.0 BarStyle.qml
+singleton PanelStyle 1.0 PanelStyle.qml
+singleton LauncherStyle 1.0 LauncherStyle.qml

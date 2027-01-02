@@ -1,0 +1,17 @@
+# Managed by HyprVibe Stow dotfiles (dynamic theme overrides in ~/.local/state/hyprvibe/current/gtkrc-2.0).
+
+gtk-theme-name="adw-gtk3-dark"
+gtk-icon-theme-name="Flat-Remix-Grey-Dark"
+gtk-font-name="JetBrainsMono Nerd Font 12"
+gtk-cursor-theme-name="Simp1e"
+gtk-cursor-theme-size=26
+gtk-toolbar-style=GTK_TOOLBAR_ICONS
+gtk-toolbar-icon-size=GTK_ICON_SIZE_LARGE_TOOLBAR
+gtk-button-images=0
+gtk-menu-images=0
+gtk-enable-event-sounds=1
+gtk-enable-input-feedback-sounds=0
+gtk-xft-antialias=1
+gtk-xft-hinting=1
+gtk-xft-hintstyle="hintslight"
+gtk-xft-rgba="rgb"

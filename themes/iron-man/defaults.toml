@@ -1,0 +1,15 @@
+# Built-in theme visual defaults for iron-man (merged structurally by hyprvibe-theme).
+# Per-theme user customizations override this in ~/.config/hyprvibe/theme-overrides/iron-man/.
+
+[effects]
+enabled = true
+animations = true
+glitch-interval-ms = 10000
+glitch-burst-ms = 480
+crt-scanline-alpha = 0.24
+bar-glitch = "combo"
+bar-crt = "burst"
+popups-glitch = "data"
+popups-crt = "off"
+tooltip-glitch = "none"
+tooltip-crt = "off"

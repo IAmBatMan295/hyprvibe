@@ -1,0 +1,52 @@
+# Canonical HyprVibe factory defaults (Single Source of Truth for Bash, C++, and QML).
+# Loaded by bin/lib/theme_compile.py, bin/lib/theme-engine.sh, and Launcher/engine/ConfigCodec.cpp.
+
+[fonts]
+family = "JetBrainsMono Nerd Font"
+
+[sizes]
+heading = 18
+body = 15
+mono = 15
+clock = 16
+terminal = 13
+gtk = 12
+
+[desktop]
+icon-pack = "Flat-Remix-Grey-Dark"
+icon-fallback = "Adwaita"
+cursor-theme = "Simp1e"
+cursor-size = 26
+
+[surfaces]
+bar-transparent = false
+panels-alpha = 0.85
+launcher-alpha = 0.85
+polkit-alpha = 0.85
+
+[effects]
+enabled = false
+bar-glitch = "none"
+
+[hypr-global]
+gaps-in = 3
+gaps-out = 5
+border-size = 2
+rounding = 0
+animations-enabled = true
+follow-mouse = 1
+natural-scroll = true
+vrr = 2
+monitor-scale = 0.0
+
+[hypr-theme]
+active-opacity = 1.0
+inactive-opacity = 0.85
+blur-enabled = true
+blur-size = 6
+blur-passes = 2
+shadow-enabled = true
+
+[scope-keys]
+surfaces = "bar.transparent,panels.background-alpha,launcher.background-alpha,polkit.background-alpha"
+hyprland = "effects.enabled,effects.bar-glitch,hyprland.*"

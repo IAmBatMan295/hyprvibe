@@ -1,0 +1,54 @@
+mode = "light"
+
+# Pure monochrome ink-on-paper chrome anchored on bright grey #cccccc.
+accent = "#1f1f1f"
+accent_alt = "#4f4f4f"
+selection = "#a4a4a4"
+muted = "#3f3f3f"
+
+black = "#000000"
+white = "#f2f2f2"
+
+background = "#cccccc"
+dark_background = "#bcbcbc"
+darker_background = "#b0b0b0"
+lighter_background = "#dcdcdc"
+
+# Legacy brightness aliases (fixed light_foreground so emphasis is stronger than body foreground)
+foreground = "#1f1f1f"
+dark_foreground = "#616161"
+light_foreground = "#050505"
+bright_foreground = "#000000"
+
+# Semantic roles (sharp ink-on-paper elevation & typography hierarchy)
+surface = "#cccccc"
+surface_sunken = "#b8b8b8"
+surface_raised = "#dcdcdc"
+title = "#000000"
+text_subtle = "#3f3f3f"
+text_disabled = "#616161"
+border = "#8a8a8a"
+border_focused = "#111111"
+divider = "#a6a6a6"
+on_selection = "#000000"
+success = "#005f00"
+warning = "#654d00"
+error = "#a60000"
+info = "#005580"
+
+# Official Modus Operandi (GNU Emacs) accessible light-theme palette.
+red = "#a60000"
+yellow = "#6f5500"
+orange = "#8a290f"
+green = "#006800"
+cyan = "#005e8b"
+blue = "#0031a9"
+magenta = "#721045"
+brown = "#7a4f2f"
+
+bright_red = "#a0132f"
+bright_yellow = "#884900"
+bright_green = "#00663f"
+bright_cyan = "#005f5f"
+bright_blue = "#3548cf"
+bright_magenta = "#8f0075"

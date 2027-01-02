@@ -1,0 +1,22 @@
+tmux/.config/tmux/plugins/
+
+# Keep uosc/thumbfast managed by installer, not in git.
+mpv/.config/mpv/scripts/uosc/
+mpv/.config/mpv/script-opts/uosc.conf
+mpv/.config/mpv/scripts/thumbfast.lua
+mpv/.config/mpv/script-opts/thumbfast.conf
+mpv/.config/mpv/fonts/uosc_icons.otf
+mpv/.config/mpv/fonts/uosc_textures.ttf
+
+# Keep MPD runtime files ignored if ever created inside config dir.
+mpd/.config/mpd/state
+mpd/.config/mpd/database
+mpd/.config/mpd/sticker.sql
+mpd/.config/mpd/pid
+mpd/.config/mpd/log
+
+# Keep Yazi plugins, flavors, dynamic theme link, and local GVFS state managed on-machine, not in git.
+yazi/.config/yazi/plugins/
+yazi/.config/yazi/flavors/
+yazi/.config/yazi/theme.toml
+yazi/.config/yazi/*.private

@@ -1,0 +1,308 @@
+#!/usr/bin/env bash
+
+# HyprVibe Theme Dispatcher CLI
+# Pure-data compilation runs in bin/lib/theme_compile.py (python3 -S -B);
+# this entrypoint handles fast-path queries, flock serialization, and parallel IPC/app reloads.
+
+set -euo pipefail
+
+REAL_SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${REAL_SCRIPT}")" && pwd)"
+ROOT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+THEME_COMPILE_PY="${SCRIPT_DIR}/lib/theme_compile.py"
+
+THEMES_DIR="${THEMES_DIR:-${ROOT_DIR}/themes}"
+USER_THEMES_DIR="${USER_THEMES_DIR:-${HOME}/.config/hyprvibe/themes}"
+TEMPLATES_DIR="${TEMPLATES_DIR:-${ROOT_DIR}/templates/themed}"
+STATE_DIR="${STATE_DIR:-${HOME}/.local/state/hyprvibe/current}"
+
+usage() {
+    cat << EOF
+Usage: hyprvibe-theme <command> [arguments]
+
+Commands:
+  list                 List all available themes
+  current              Show currently active theme name
+  get <color_key>      Print resolved color value for active theme
+  set <theme_name>     Apply specified theme across all components
+  sync-appearance      Sync dynamic GTK & Dunst corner radius and fonts
+  sync-wallpapers      Ensure ~/Pictures/Wallpapers/<theme> directories exist for all themes
+  menu                 Open interactive theme launcher menu
+EOF
+}
+
+cmd_list() {
+    local -A seen=()
+    local dir theme_path tname
+    for dir in "$THEMES_DIR" "$USER_THEMES_DIR"; do
+        [[ -d "$dir" ]] || continue
+        for theme_path in "$dir"/*; do
+            [[ -d "$theme_path" && -f "$theme_path/colors.toml" ]] || continue
+            tname="${theme_path##*/}"
+            if [[ -z "${seen[$tname]:-}" ]]; then
+                printf '%s\n' "$tname"
+                seen["$tname"]=1
+            fi
+        done
+    done
+}
+
+cmd_current() {
+    if [[ -f "${STATE_DIR}/theme.name" ]]; then
+        cat "${STATE_DIR}/theme.name"
+    else
+        printf 'monochrome\n'
+    fi
+}
+
+_sync_wallpaper_dirs_fast() {
+    local wall_root="${WALL_ROOT:-${USER_HOME:-$HOME}/Pictures/Wallpapers}"
+    mkdir -p "$wall_root" 2>/dev/null || return 0
+    local tname
+    while IFS= read -r tname; do
+        [[ -n "$tname" ]] || continue
+        mkdir -p "${wall_root}/${tname}" 2>/dev/null || true
+    done < <(cmd_list)
+}
+
+# Fast-path read-only / zero-reload commands without sourcing runtime libs or invoking Python
+case "${1:-}" in
+    list)            cmd_list; exit 0 ;;
+    current)         cmd_current; exit 0 ;;
+    sync-wallpapers) _sync_wallpaper_dirs_fast; exit 0 ;;
+    help|--help|-h|"") usage; exit 0 ;;
+    get)
+        shift
+        THEMES_DIR="$THEMES_DIR" USER_THEMES_DIR="$USER_THEMES_DIR" \
+            TEMPLATES_DIR="$TEMPLATES_DIR" STATE_DIR="$STATE_DIR" \
+            exec python3 -S -B "$THEME_COMPILE_PY" get "$@"
+        ;;
+esac
+
+# Heavy runtime commands (set, sync-appearance, menu) load headless OS & reload libs
+for _lib in "${SCRIPT_DIR}/lib/sys.sh" "${SCRIPT_DIR}/lib/theme-engine.sh" "${SCRIPT_DIR}/lib/theme-targets.sh"; do
+    if [[ ! -r "$_lib" ]]; then
+        echo "Error: Missing library: $_lib" >&2
+        exit 1
+    fi
+    # shellcheck disable=SC1090
+    source "$_lib"
+done
+
+# Guard real SDDM/dconf state when tests or scripts run with an isolated sandbox HOME.
+REAL_USER_HOME=""
+if command -v getent >/dev/null 2>&1; then
+    REAL_USER_HOME="$(getent passwd "${UID}" 2>/dev/null | cut -d: -f6 || true)"
+fi
+IS_SANDBOX_HOME=0
+if [[ -n "$REAL_USER_HOME" && "${HOME%/}" != "${REAL_USER_HOME%/}" ]]; then
+    IS_SANDBOX_HOME=1
+fi
+if [[ -z "${SDDM_THEME_DIR+x}" ]]; then
+    if (( IS_SANDBOX_HOME == 1 )); then SDDM_THEME_DIR=""; else SDDM_THEME_DIR="/usr/share/sddm/themes/hyprvibe"; fi
+fi
+if [[ -z "${REPO_SDDM_DIR+x}" ]]; then
+    if (( IS_SANDBOX_HOME == 1 )); then REPO_SDDM_DIR=""; else REPO_SDDM_DIR="${ROOT_DIR}/dotfiles/sddm/themes/hyprvibe"; fi
+fi
+
+LOCK_DIR="${XDG_RUNTIME_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/hyprvibe/run}"
+LOCK_FILE="${LOCK_DIR}/hyprvibe-theme.lock"
+
+_prepare_lock_file() {
+    local lock_dir
+    lock_dir="$(dirname "$LOCK_FILE")"
+    if [[ -L "$lock_dir" ]]; then
+        echo "Error: Refusing symlinked runtime directory: $lock_dir" >&2
+        return 1
+    fi
+    mkdir -p "$lock_dir"
+    [[ -n "${XDG_RUNTIME_DIR:-}" ]] || chmod 700 "$lock_dir"
+    if [[ -L "$LOCK_FILE" ]]; then
+        echo "Error: Refusing symlinked lock file: $LOCK_FILE" >&2
+        return 1
+    fi
+}
+
+_query_live_hypr_rounding() {
+    local user_home="${USER_HOME:-$HOME}"
+    local cfg_home="${user_home}/.config"
+    if [[ -n "${XDG_CONFIG_HOME:-}" && "$XDG_CONFIG_HOME" == "${user_home}/"* ]]; then
+        cfg_home="$XDG_CONFIG_HOME"
+    fi
+    local hypr_global="${cfg_home}/hyprvibe/hypr-global.lua"
+    if [[ -r "$hypr_global" ]] && grep -q '"rounding"[[:space:]]*:' "$hypr_global" 2>/dev/null; then
+        return 0
+    fi
+    if command -v hyprctl >/dev/null 2>&1; then
+        local raw_json
+        raw_json="$(hyprctl -j getoption decoration:rounding 2>/dev/null || true)"
+        if [[ "$raw_json" =~ \"int\"[[:space:]]*:[[:space:]]*([0-9]+) ]]; then
+            printf '%s\n' "${BASH_REMATCH[1]}"
+        fi
+    fi
+}
+
+_run_compiler() {
+    THEMES_DIR="$THEMES_DIR" \
+    USER_THEMES_DIR="$USER_THEMES_DIR" \
+    TEMPLATES_DIR="$TEMPLATES_DIR" \
+    STATE_DIR="$STATE_DIR" \
+    SDDM_THEME_DIR="$SDDM_THEME_DIR" \
+    REPO_SDDM_DIR="$REPO_SDDM_DIR" \
+        python3 -S -B "$THEME_COMPILE_PY" "$@"
+}
+
+_parse_meta_tsv() {
+    local -n _dest="$1"
+    local tsv="$2"
+    _dest=()
+    [[ -n "$tsv" ]] || return 0
+    local _k _v
+    while IFS=$'\t' read -r _k _v; do
+        if [[ -n "$_k" ]]; then
+            _dest["$_k"]="$_v"
+        fi
+    done <<< "$tsv"
+}
+
+cmd_sync_appearance() {
+    _prepare_lock_file
+    mkdir -p "$STATE_DIR"
+    exec 9>"$LOCK_FILE"
+    flock 9
+
+    local live_r=""
+    local -a py_args=(sync-appearance)
+    live_r="$(_query_live_hypr_rounding || true)"
+    [[ -n "$live_r" ]] && py_args+=(--hypr-rounding "$live_r")
+
+    local meta_out=""
+    meta_out="$(_run_compiler "${py_args[@]}")"
+    local -A _META=()
+    _parse_meta_tsv _META "$meta_out"
+
+    if [[ -n "${_META[gtk_theme_name]:-}" ]]; then
+        reload_dunst_daemon "${_META[dunst_font]:-}" "${_META[dunst_changed]:-0}"
+        apply_gtk_and_cursor_runtime \
+            "${_META[color_scheme]}" "${_META[gtk_theme_name]}" "${_META[gtk_font_spec]}" \
+            "${_META[icon_theme]}" "${_META[cursor_theme]}" "${_META[cursor_size]}"
+        _restart_gtk_portal
+    fi
+
+    flock -u 9
+}
+
+cmd_set() {
+    local requested_name="${1:-}"
+    if [[ -z "$requested_name" ]]; then
+        echo "Error: Theme name required. Usage: hyprvibe-theme set <theme_name>" >&2
+        return 1
+    fi
+
+    _prepare_lock_file
+    mkdir -p "$STATE_DIR"
+    exec 9>"$LOCK_FILE"
+    flock 9
+
+    local live_r=""
+    local -a py_args=(compile "$requested_name")
+    live_r="$(_query_live_hypr_rounding || true)"
+    [[ -n "$live_r" ]] && py_args+=(--hypr-rounding "$live_r")
+
+    local meta_out=""
+    if ! meta_out="$(_run_compiler "${py_args[@]}")"; then
+        flock -u 9
+        return 1
+    fi
+    local -A _META=()
+    _parse_meta_tsv _META "$meta_out"
+    local theme_name="${_META[theme_name]:-$requested_name}"
+
+    if command -v hyprctl >/dev/null 2>&1 && pgrep -x Hyprland >/dev/null 2>&1; then
+        hyprctl reload >/dev/null 2>&1 || true
+        if [[ "${_META[need_rounding_resync]:-0}" == "1" ]]; then
+            local post_r=""
+            post_r="$(_query_live_hypr_rounding || true)"
+            if [[ -n "$post_r" && "$post_r" != "${_META[used_rounding]:-0}" ]]; then
+                meta_out="$(_run_compiler sync-appearance --hypr-rounding "$post_r")"
+                local -A _RESYNC=()
+                _parse_meta_tsv _RESYNC "$meta_out"
+                local _rk
+                for _rk in "${!_RESYNC[@]}"; do
+                    _META["$_rk"]="${_RESYNC[$_rk]}"
+                done
+            fi
+        fi
+    fi
+
+    local -a _bg_pids=()
+    if command -v quickshell >/dev/null 2>&1 && pgrep -x quickshell >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1; then
+        (
+            local colors_b64="" shell_b64=""
+            [[ -f "${STATE_DIR}/colors.toml" ]] && colors_b64="$(base64 -w0 "${STATE_DIR}/colors.toml" 2>/dev/null || true)"
+            [[ -f "${STATE_DIR}/shell.toml" ]] && shell_b64="$(base64 -w0 "${STATE_DIR}/shell.toml" 2>/dev/null || true)"
+            quickshell ipc call shell applyTheme "$colors_b64" "$shell_b64" >/dev/null 2>&1 || true
+        ) &
+        _bg_pids+=($!)
+    fi
+
+    reload_dunst_daemon "${_META[dunst_font]:-}" 1 &
+    _bg_pids+=($!)
+
+    apply_gtk_and_cursor_runtime \
+        "${_META[color_scheme]:-prefer-dark}" "${_META[gtk_theme_name]:-adw-gtk3-dark}" \
+        "${_META[gtk_font_spec]:-JetBrainsMono Nerd Font 12}" "${_META[icon_theme]:-Adwaita}" \
+        "${_META[cursor_theme]:-Simp1e}" "${_META[cursor_size]:-26}"
+
+    local _wp
+    for _wp in "${_bg_pids[@]}"; do
+        wait "$_wp" 2>/dev/null || true
+    done
+    _restart_gtk_portal
+
+    THEME_COLORS[background]="${_META[background]:-#000000}"
+    reload_wallpaper_and_apps "${_META[first_bg]:-}"
+    flock -u 9
+    echo "Theme '$theme_name' applied successfully."
+}
+
+cmd_menu() {
+    local raw_themes current menu_tsv=""
+    raw_themes="$(cmd_list)"
+    current="$(cmd_current)"
+    local -A TITLE_TO_SLUG=()
+    local line title flag row
+    while IFS= read -r line; do
+        [[ -z "$line" ]] && continue
+        title="$(format_theme_title "$line")"
+        TITLE_TO_SLUG["$title"]="$line"
+        flag=""
+        [[ "$line" == "$current" ]] && flag="active"
+        row="${line}"$'\t'"${title}"$'\t\t\t\t'"${flag}"
+        if [[ -z "$menu_tsv" ]]; then menu_tsv="$row"; else menu_tsv+=$'\n'"${row}"; fi
+    done <<< "$raw_themes"
+
+    local selected=""
+    selected="$(printf '%s\n' "$menu_tsv" | hyprvibe-dmenu -dmenu --preset theme --mode search --input-format tsv -select "$current" 2>/dev/null || true)"
+    selected="${selected//$'\r'/}"
+    if [[ -n "$selected" ]]; then
+        cmd_set "${TITLE_TO_SLUG[$selected]:-$selected}"
+    fi
+}
+
+main() {
+    local cmd="${1:-}"
+    shift || true
+    case "$cmd" in
+        set)             cmd_set "$@" ;;
+        sync-appearance) cmd_sync_appearance "$@" ;;
+        menu)            cmd_menu "$@" ;;
+        *)
+            echo "Unknown command: $cmd" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"

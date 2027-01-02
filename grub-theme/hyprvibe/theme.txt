@@ -1,0 +1,149 @@
+# Minimal Monochrome GRUB2 Theme (Resolution-Independent)
+title-text: ""
+desktop-color: "#000000"
+
+# Borderless monochrome terminal styling for Edit (E) and Console (C)
+message-font: "0xProto Regular 20"
+message-color: "#bdbdbd"
+message-bg-color: "#000000"
+terminal-font: "0xProto Regular 20"
+terminal-left: "0%"
+terminal-top: "0%"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
+
+# ------------------------------------------------------------------------------
+# LAYER 1 (TOP / FOREGROUND — painted LAST due to gui_canvas.c head-prepend)
+# ------------------------------------------------------------------------------
+
+# Header title: BOOT OPTIONS (Orbitron Bold 32, optically centered in 85px header band)
++ label {
+    left = 24%+30
+    top = 22%+24
+    width = 52%-60
+    height = 44
+    align = "left"
+    text = "BOOT OPTIONS"
+    font = "Orbitron Bold 32"
+    color = "#f2f2f2"
+}
+
+# Footer key hints (0xProto Regular 19, left, optically centered in 72px footer band)
++ label {
+    left = 24%+30
+    top = 78%-49
+    width = 52%-280
+    height = 29
+    align = "left"
+    text = "Up/Dn Select  Enter Boot  E Edit  C Shell  Esc Back"
+    font = "0xProto Regular 19"
+    color = "#7a7a7a"
+}
+
+# Footer timeout countdown (Oxanium Regular 24, bottom-right, vanishes with bar on keypress)
++ label {
+    id = "__timeout__"
+    left = 76%-250
+    top = 78%-51
+    width = 220
+    height = 34
+    align = "right"
+    text = "Booting in %ds"
+    font = "Oxanium Regular 24"
+    color = "#bdbdbd"
+}
+
+# Full-width 3px timeout progress bar seated directly on top of the 1px footer splitter
+# (height=28 satisfies gui_progress_bar.c minimum; bar_n=12px + bar_s=13px transparent padding)
++ progress_bar {
+    id = "__timeout__"
+    left = 24%+1
+    top = 78%-87
+    width = 52%-2
+    height = 28
+    show_text = false
+    bar_style = "bar_*.png"
+    highlight_style = "bar_hl_*.png"
+}
+
+# ------------------------------------------------------------------------------
+# LAYER 2 (MIDDLE — dynamic boot entries strictly between header & footer)
+# ------------------------------------------------------------------------------
++ boot_menu {
+    left = 24%+18
+    top = 22%+102
+    width = 52%-36
+    height = 56%-192
+    item_font = "Oxanium Regular 28"
+    selected_item_font = "Oxanium Bold 28"
+    item_color = "#7a7a7a"
+    selected_item_color = "#f2f2f2"
+    item_height = 60
+    item_padding = 0
+    item_spacing = 8
+    icon_width = 0
+    icon_height = 0
+    item_icon_space = 0
+    selected_item_pixmap_style = "select_*.png"
+    scrollbar = true
+    scrollbar_width = 8
+    scrollbar_thumb = "slider_*.png"
+}
+
+# ------------------------------------------------------------------------------
+# LAYER 3 (CARD CHROME — crisp 1px dividers & outer borders)
+# ------------------------------------------------------------------------------
++ image {
+    left = 24%+1
+    top = 22%+86
+    width = 52%-2
+    height = 1
+    file = "divider.png"
+}
++ image {
+    left = 24%+1
+    top = 78%-74
+    width = 52%-2
+    height = 1
+    file = "divider.png"
+}
++ image {
+    left = 24%
+    top = 22%
+    width = 52%
+    height = 1
+    file = "card_border.png"
+}
++ image {
+    left = 24%
+    top = 78%-1
+    width = 52%
+    height = 1
+    file = "card_border.png"
+}
++ image {
+    left = 24%
+    top = 22%
+    width = 1
+    height = 56%
+    file = "card_border.png"
+}
++ image {
+    left = 76%-1
+    top = 22%
+    width = 1
+    height = 56%
+    file = "card_border.png"
+}
+
+# ------------------------------------------------------------------------------
+# LAYER 4 (BOTTOM / BACKGROUND — declared LAST so gui_canvas.c paints it FIRST!)
+# ------------------------------------------------------------------------------
++ image {
+    left = 24%
+    top = 22%
+    width = 52%
+    height = 56%
+    file = "card_bg.png"
+}

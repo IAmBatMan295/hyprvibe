@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# HyprVibe GParted wrapper
+# Passes compositor-matched GTK3 scaling and theme across pkexec (which strips
+# WAYLAND_DISPLAY/GDK_SCALE/GTK_THEME and forces GParted onto XWayland).
+set -euo pipefail
+
+if (( EUID == 0 )) || [[ -z "${DISPLAY:-}" ]] || ! command -v pkexec >/dev/null 2>&1; then
+    exec /usr/bin/gparted "$@"
+fi
+
+# Match upstream /usr/bin/gparted: avoid prompting for Polkit when already running.
+if command -v pidof >/dev/null 2>&1 && pidof gpartedbin >/dev/null 2>&1; then
+    exit 0
+fi
+
+gdk_scale="1"
+gdk_dpi_scale="1"
+if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    read -r _s _d < <(
+        hyprctl monitors -j 2>/dev/null | jq -r '
+            (([.[] | select(.focused == true)] | .[0]) // .[0] // empty) | .scale // empty
+            | select(type == "number" and . > 0)
+            | (if . < 1 then 1 else (. | round) end) as $int
+            | if $int == . then "\($int) 1" else "\($int) \((. / $int * 100 | round) / 100)" end
+        ' 2>/dev/null || true
+    ) || true
+    [[ "${_s:-}" =~ ^[1-9][0-9]*$ ]] && gdk_scale="$_s"
+    [[ "${_d:-}" =~ ^[0-9]+(\.[0-9]+)?$ ]] && gdk_dpi_scale="$_d"
+fi
+
+gtk_theme=""
+if command -v gsettings >/dev/null 2>&1; then
+    _t="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null || true)"
+    _t="${_t#\'}"
+    _t="${_t%\'}"
+    if [[ -n "$_t" && "$_t" != */* && "$_t" != *..* && -d "/usr/share/themes/${_t}" ]]; then
+        gtk_theme="$_t"
+    fi
+fi
+
+# Nothing to override — keep upstream's native Polkit prompt intact.
+if [[ "$gdk_scale" == "1" && "$gdk_dpi_scale" == "1" && -z "$gtk_theme" ]]; then
+    exec /usr/bin/gparted "$@"
+fi
+
+env_args=("DISPLAY=${DISPLAY}")
+[[ -n "${XAUTHORITY:-}" ]] && env_args+=("XAUTHORITY=${XAUTHORITY}")
+[[ "$gdk_scale" != "1" ]] && env_args+=("GDK_SCALE=${gdk_scale}")
+[[ "$gdk_dpi_scale" != "1" ]] && env_args+=("GDK_DPI_SCALE=${gdk_dpi_scale}")
+[[ -n "$gtk_theme" ]] && env_args+=("GTK_THEME=${gtk_theme}")
+
+granted_xhost=0
+cleanup() {
+    if (( granted_xhost == 1 )); then
+        xhost -SI:localuser:root >/dev/null 2>&1 || true
+    fi
+}
+trap cleanup EXIT
+
+if command -v xhost >/dev/null 2>&1 && xhost >/dev/null 2>&1; then
+    if ! xhost 2>/dev/null | grep -qi 'SI:localuser:root$'; then
+        xhost +SI:localuser:root >/dev/null
+        granted_xhost=1
+    fi
+fi
+
+pkexec --disable-internal-agent /usr/bin/env "${env_args[@]}" /usr/bin/gparted "$@"

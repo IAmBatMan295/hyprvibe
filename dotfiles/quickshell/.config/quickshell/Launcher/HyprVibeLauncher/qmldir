@@ -1,0 +1,4 @@
+module HyprVibeLauncher
+plugin hyprvibelauncher
+typeinfo hyprvibelauncher.qmltypes
+depends QtQml.Models auto

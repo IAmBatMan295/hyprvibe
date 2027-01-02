@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Always launch Quickshell on Vulkan (RADV/ACO avoids ~250MB Mesa OpenGL/libLLVM bloat)
+# with low-arena, fast-decay jemalloc tuning so single-process idle RAM stays well under 250 MB.
+export MALLOC_CONF="${MALLOC_CONF:-narenas:2,dirty_decay_ms:500,muzzy_decay_ms:500}"
+export QSG_RHI_BACKEND="${QSG_RHI_BACKEND:-vulkan}"
+
+# Pin Vulkan to the active GPU's ICD on single-vendor machines so Vulkan doesn't
+# probe/dlopen unused Intel/Nouveau ICDs at startup.
+if [[ -z "${VK_DRIVER_FILES:-}" && -z "${VK_ICD_FILENAMES:-}" ]]; then
+    _hv_vendors=()
+    for _vf in /sys/class/drm/card[0-9]/device/vendor; do
+        [[ -r "$_vf" ]] || continue
+        read -r _v < "$_vf" || continue
+        case " ${_hv_vendors[*]} " in
+            *" ${_v} "*) ;;
+            *) _hv_vendors+=("$_v") ;;
+        esac
+    done
+    if [[ ${#_hv_vendors[@]} -eq 1 ]]; then
+        case "${_hv_vendors[0]}" in
+            0x1002) _hv_icd="/usr/share/vulkan/icd.d/radeon_icd.json" ;;
+            0x8086) _hv_icd="/usr/share/vulkan/icd.d/intel_icd.json" ;;
+            0x10de) _hv_icd="/usr/share/vulkan/icd.d/nvidia_icd.json" ;;
+            *)      _hv_icd="" ;;
+        esac
+        if [[ -n "$_hv_icd" && -r "$_hv_icd" ]]; then
+            export VK_DRIVER_FILES="$_hv_icd"
+        fi
+    fi
+fi
+
+_hv_qml="${HOME}/.config/quickshell/Launcher"
+if [[ -d "$_hv_qml" && ":${QML_IMPORT_PATH:-}:" != *":${_hv_qml}:"* ]]; then
+    export QML_IMPORT_PATH="${_hv_qml}${QML_IMPORT_PATH:+:${QML_IMPORT_PATH}}"
+fi
+
+exec /usr/bin/quickshell "$@"

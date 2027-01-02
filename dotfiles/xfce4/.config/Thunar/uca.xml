@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<actions>
+<action>
+	<icon>utilities-terminal</icon>
+	<name>Open Terminal Here</name>
+	<submenu></submenu>
+	<unique-id>1791609892539164-1</unique-id>
+	<command>exo-open --working-directory %f --launch TerminalEmulator</command>
+	<description>Example for a custom action</description>
+	<range></range>
+	<patterns>*</patterns>
+	<startup-notify/>
+	<directories/>
+</action>
+<action>
+	<icon>localsend</icon>
+	<name>Send via LocalSend</name>
+	<submenu></submenu>
+	<unique-id>localsend-send-action</unique-id>
+	<command>localsend %F</command>
+	<description>Send selected files or folders via LocalSend</description>
+	<range></range>
+	<patterns>*</patterns>
+	<startup-notify/>
+	<directories/>
+	<audio-files/>
+	<image-files/>
+	<other-files/>
+	<text-files/>
+	<video-files/>
+</action>
+<action>
+	<icon>dialog-password</icon>
+	<name>Open as Root</name>
+	<submenu></submenu>
+	<unique-id>open-as-root-action</unique-id>
+	<command>sh -c 'u="$1"; case "$u" in file://*) exec thunar "admin://${u#file://}";; admin://*) exec thunar "$u";; esac' _ %u</command>
+	<description>Open folder with administrator privileges (via GVFS admin://)</description>
+	<range></range>
+	<patterns>*</patterns>
+	<startup-notify/>
+	<directories/>
+</action>
+</actions>

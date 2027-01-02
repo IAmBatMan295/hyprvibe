@@ -1,0 +1,30 @@
+# Packages intentionally excluded from HyprVibe package snapshots and installs.
+# Shared single source of truth used by both bin/helpers/update-package-list.sh and bin/install-packages.sh.
+
+# Conflicting notification, polkit, plymouth, and desktop portal agents
+mako
+polkit-gnome
+polkit-kde-agent
+cachyos-plymouth-theme
+cachyos-plymouth-bootanimation
+xdg-desktop-portal-kde
+
+# Conflicting foreign DE shells/compositors (not needed on Hyprland)
+plasma-workspace
+plasma-integration
+kwin
+krunner
+kscreenlocker
+cinnamon-desktop
+
+# Obsolete / superseded tools replaced by HyprVibe stack
+wireless_tools
+reflector
+netctl
+xclip
+xsel
+wf-recorder
+preload
+xf86-video-amdgpu
+xf86-video-ati
+xf86-video-nouveau
