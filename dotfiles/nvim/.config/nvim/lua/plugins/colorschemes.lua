@@ -103,4 +103,10 @@ return {
       require("gruvbox").setup(opts)
     end,
   },
+  {
+    "kepano/flexoki-neovim",
+    name = "flexoki",
+    lazy = true,
+    priority = 1000,
+  },
 }

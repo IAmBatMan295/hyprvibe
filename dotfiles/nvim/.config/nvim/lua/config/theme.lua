@@ -11,6 +11,7 @@ M.theme_map = {
   ["monochrome"] = "immortal",
   -- Intentional: keep Neovim on dark black-metal (immortal) under monochrome-light
   ["monochrome-light"] = "immortal",
+  ["flexoki-light"] = "flexoki-light",
   ["iron-man"] = "ashen",
   ["everforest"] = "everforest",
   ["gruvbox"] = "gruvbox",
@@ -19,9 +20,14 @@ M.theme_map = {
 M.plugin_map = {
   ["catppuccin-mocha"] = "catppuccin",
   ["immortal"] = "black-metal",
+  ["flexoki-light"] = "flexoki",
   ["ashen"] = "ashen",
   ["everforest"] = "everforest",
   ["gruvbox"] = "gruvbox",
+}
+
+M.light_colorschemes = {
+  ["flexoki-light"] = true,
 }
 
 function M.read_disk_theme()
@@ -76,7 +82,7 @@ function M.read_colors_overrides(path)
     local line = vim.trim(raw)
     if line ~= "" and line:sub(1, 1) ~= "#" then
       local key, val = line:match("^([%w_.-]+)%s*=%s*(.+)$")
-      if key == "nvim_colorscheme" or key == "nvim_plugin" then
+      if key == "nvim_colorscheme" or key == "nvim_plugin" or key == "nvim_background" then
         local v = vim.trim(val)
         local dq = v:match('^"([^"]*)"')
         local sq = v:match("^'([^']*)'")
@@ -84,8 +90,10 @@ function M.read_colors_overrides(path)
         if v ~= "" then
           if key == "nvim_colorscheme" then
             out.colorscheme = v
-          else
+          elseif key == "nvim_plugin" then
             out.plugin = v
+          elseif v == "light" or v == "dark" then
+            out.background = v
           end
         end
       end
@@ -105,6 +113,8 @@ function M.apply_theme(name)
   local cs = overrides.colorscheme or M.theme_map[theme_name] or theme_name or "immortal"
 
   local function apply_monochrome_fallback()
+    vim.g.colors_name = nil
+    vim.o.background = "dark"
     if package.loaded["lazy"] then
       pcall(require("lazy").load, { plugins = { "black-metal" } })
     end
@@ -120,6 +130,8 @@ function M.apply_theme(name)
     pcall(require("lazy").load, { plugins = { plugin_pkg } })
   end
 
+  vim.g.colors_name = nil
+  vim.o.background = overrides.background or (M.light_colorschemes[cs] and "light" or "dark")
   local ok = pcall(vim.cmd.colorscheme, cs)
   if not ok then
     apply_monochrome_fallback()

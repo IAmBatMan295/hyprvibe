@@ -1,0 +1,58 @@
+mode = "light"
+
+# Official Flexoki Light (Steph Ango) — warm paper & ink with cyan accent.
+# Matches official Light theme table (paper, base-50..base-200, 600 regular inks,
+# 400 `-2` brights). Extended 700 shades used only where WCAG >= 4.5:1 badge
+# contrast requires it: cyan-700 (#1c6c66, 6.03:1) and green-700 (#536907, 6.03:1).
+accent = "#1c6c66"
+accent_alt = "#bc5215"
+selection = "#cecdc3"
+muted = "#6f6e69"
+
+black = "#100f0f"
+white = "#f2f0e5"
+
+background = "#fffcf0"
+dark_background = "#f2f0e5"
+darker_background = "#e6e4d9"
+lighter_background = "#e6e4d9"
+
+# Legacy brightness aliases (official Light tx = black #100f0f)
+foreground = "#100f0f"
+dark_foreground = "#878580"
+light_foreground = "#100f0f"
+bright_foreground = "#100f0f"
+
+# Semantic roles (bg=paper, bg-2=base-50, ui=base-100, ui-2=base-150, ui-3=base-200)
+surface = "#fffcf0"
+surface_sunken = "#f2f0e5"
+surface_raised = "#e6e4d9"
+title = "#100f0f"
+text_subtle = "#6f6e69"
+text_disabled = "#878580"
+border = "#cecdc3"
+border_focused = "#1c6c66"
+divider = "#dad8ce"
+on_selection = "#100f0f"
+success = "#536907"
+warning = "#bc5215"
+error = "#af3029"
+info = "#205ea6"
+
+# Official Flexoki 600 light-theme inks (regular ANSI)
+red = "#af3029"
+yellow = "#ad8301"
+orange = "#bc5215"
+green = "#66800b"
+cyan = "#24837b"
+blue = "#205ea6"
+magenta = "#a02f6f"
+brown = "#bc5215"
+
+# Official Flexoki 400 `-2` light-theme bright variants
+bright_red = "#d14d41"
+bright_yellow = "#d0a215"
+bright_green = "#879a39"
+bright_cyan = "#3aa99f"
+bright_blue = "#4385be"
+bright_magenta = "#ce5d97"

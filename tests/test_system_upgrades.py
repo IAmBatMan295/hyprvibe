@@ -779,7 +779,7 @@ mkdir -p "${{YAZI_CONFIG_HOME:-$HOME/.config/yazi}}/plugins/gvfs.yazi"
             self.assertIn("BOOT=|preferred|auto|1.00", res.stdout)
             self.assertIn("OVERRIDE=preferred|1.50", res.stdout)
 
-    def test_nvim_monochrome_light_headless_boot_and_static_dashboard(self):
+    def test_nvim_flexoki_light_headless_boot_and_static_dashboard(self):
         if not shutil.which("nvim"):
             self.skipTest("nvim not installed")
 
@@ -803,55 +803,105 @@ mkdir -p "${{YAZI_CONFIG_HOME:-$HOME/.config/yazi}}/plugins/gvfs.yazi"
         self.assertEqual(res_boot.returncode, 0, f"nvim --headless +q failed:\n{res_boot.stderr}\n{res_boot.stdout}")
         self.assertEqual(res_boot.stderr.strip(), "", f"Unexpected nvim stderr:\n{res_boot.stderr}")
 
-        # 2. monochrome-light maps to dark immortal fallback & dashboard.lua is static (zero uv timers)
+        # 2. Isolated theme.lua probe (no host state, no colorscheme stub) & static dashboard (zero uv timers)
         lua_dir = os.path.join(nvim_root, "lua")
-        probe = (
-            f"package.path = {lua_dir!r} .. '/?.lua;' .. package.path; "
-            "local uv = vim.uv or vim.loop; "
-            "local orig_new_timer = uv.new_timer; "
-            "local timers_created = 0; "
-            "uv.new_timer = function(...) timers_created = timers_created + 1; return orig_new_timer(...) end; "
-            "local t = require('config.theme'); "
-            "assert(t.theme_map['monochrome-light'] == 'immortal', 'monochrome-light must map to immortal'); "
-            "local dash = require('plugins.dashboard'); "
-            "assert(type(dash) == 'table' and dash[1] and dash[1][1] == 'folke/snacks.nvim', 'invalid dashboard spec'); "
-            "assert(type(dash[1].opts.dashboard.sections[1]) == 'function', 'missing poster_section'); "
-            "assert(type(dash[1].init) == 'function', 'missing dashboard hidden-cursor init'); "
-            "local orig_gc = vim.o.guicursor; "
-            "dash[1].init(); "
-            "local dash_buf = vim.api.nvim_get_current_buf(); "
-            "vim.api.nvim_set_option_value('filetype', 'snacks_dashboard', { buf = dash_buf }); "
-            "assert(timers_created == 0, 'dashboard created timer before wait: ' .. tostring(timers_created)); "
-            "vim.api.nvim_exec_autocmds('User', { pattern = 'SnacksDashboardOpened' }); "
-            "vim.wait(100, function() return vim.o.guicursor:find('HyprVibeDashHiddenCursor', 1, true) ~= nil end); "
-            "timers_created = 0; "
-            "assert(vim.o.guicursor:find('HyprVibeDashHiddenCursor', 1, true), 'cursor not hidden on SnacksDashboardOpened'); "
-            "assert(vim.api.nvim_get_hl(0, { name = 'HyprVibeDashHiddenCursor' }).blend == 100, 'missing blend=100 hl'); "
-            "vim.api.nvim_exec_autocmds('ColorScheme', {}); "
-            "local _, count = vim.o.guicursor:gsub('HyprVibeDashHiddenCursor', ''); "
-            "assert(count == 1, 'guicursor duplicated on ColorScheme: ' .. tostring(count)); "
-            "assert(vim.api.nvim_get_hl(0, { name = 'HyprVibeDashHiddenCursor' }).blend == 100, 'hl lost after ColorScheme'); "
-            "local other_buf = vim.api.nvim_create_buf(false, true); vim.api.nvim_set_current_buf(other_buf); vim.api.nvim_exec_autocmds('BufEnter', {}); "
-            "assert(vim.o.guicursor == orig_gc, 'guicursor not restored leaving dashboard'); "
-            "vim.api.nvim_set_current_buf(dash_buf); vim.api.nvim_exec_autocmds('BufEnter', {}); "
-            "assert(vim.o.guicursor:find('HyprVibeDashHiddenCursor', 1, true), 'cursor not re-hidden returning to dashboard'); "
-            "vim.api.nvim_exec_autocmds('VimLeavePre', {}); "
-            "assert(vim.o.guicursor == orig_gc, 'guicursor not restored on VimLeavePre'); "
-            "local cs = require('plugins.colorschemes'); "
-            "assert(#cs == 5, 'expected 5 consolidated colorschemes'); "
-            "local lsp = require('plugins.lsp'); "
-            "assert(#lsp == 3, 'expected 3 consolidated lsp specs'); "
-            "print('NVIM_OK timers=' .. tostring(timers_created) .. ' ml=' .. t.theme_map['monochrome-light'])"
-        )
-        res_probe = subprocess.run(
-            ["nvim", "--headless", "-u", "NONE", "-c", f"lua {probe}", "-c", "qa!"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        self.assertEqual(res_probe.returncode, 0, res_probe.stderr + res_probe.stdout)
-        combined = res_probe.stdout + res_probe.stderr
-        self.assertIn("NVIM_OK timers=0 ml=immortal", combined)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_theme = os.path.join(tmp, "theme.name")
+            tmp_colors = os.path.join(tmp, "colors.toml")
+            with open(tmp_theme, "w", encoding="utf-8") as f:
+                f.write("custom-test\n")
+            with open(tmp_colors, "w", encoding="utf-8") as f:
+                f.write('nvim_colorscheme = "default"\nnvim_background = "light"\n')
+            probe = (
+                f"package.path = {lua_dir!r} .. '/?.lua;' .. package.path; "
+                "local uv = vim.uv or vim.loop; "
+                "local orig_new_timer = uv.new_timer; "
+                "local timers_created = 0; "
+                "uv.new_timer = function(...) timers_created = timers_created + 1; return orig_new_timer(...) end; "
+                "local t = require('config.theme'); "
+                f"t.theme_file = {tmp_theme!r}; t.colors_file = {tmp_colors!r}; "
+                "assert(t.theme_map['flexoki-light'] == 'flexoki-light', 'flexoki-light must map to flexoki-light'); "
+                "assert(t.plugin_map['flexoki-light'] == 'flexoki', 'flexoki-light must map to flexoki plugin'); "
+                "assert(t.theme_map['monochrome-light'] == 'immortal', 'monochrome-light must map to immortal'); "
+                "t.apply_theme(); "
+                "assert(vim.o.background == 'light', 'expected nvim_background override to set light bg'); "
+                "vim.o.background = 'light'; "
+                "t.apply_theme('nonexistent-theme-xyz'); "
+                "assert(vim.o.background == 'dark', 'fallback must reset background to dark'); "
+                "local dash = require('plugins.dashboard'); "
+                "assert(type(dash) == 'table' and dash[1] and dash[1][1] == 'folke/snacks.nvim', 'invalid dashboard spec'); "
+                "assert(type(dash[1].opts.dashboard.sections[1]) == 'function', 'missing poster_section'); "
+                "assert(type(dash[1].init) == 'function', 'missing dashboard hidden-cursor init'); "
+                "local orig_gc = vim.o.guicursor; "
+                "dash[1].init(); "
+                "local dash_buf = vim.api.nvim_get_current_buf(); "
+                "vim.api.nvim_set_option_value('filetype', 'snacks_dashboard', { buf = dash_buf }); "
+                "assert(timers_created == 0, 'dashboard created timer before wait: ' .. tostring(timers_created)); "
+                "vim.api.nvim_exec_autocmds('User', { pattern = 'SnacksDashboardOpened' }); "
+                "vim.wait(100, function() return vim.o.guicursor:find('HyprVibeDashHiddenCursor', 1, true) ~= nil end); "
+                "timers_created = 0; "
+                "assert(vim.o.guicursor:find('HyprVibeDashHiddenCursor', 1, true), 'cursor not hidden on SnacksDashboardOpened'); "
+                "assert(vim.api.nvim_get_hl(0, { name = 'HyprVibeDashHiddenCursor' }).blend == 100, 'missing blend=100 hl'); "
+                "vim.api.nvim_exec_autocmds('ColorScheme', {}); "
+                "local _, count = vim.o.guicursor:gsub('HyprVibeDashHiddenCursor', ''); "
+                "assert(count == 1, 'guicursor duplicated on ColorScheme: ' .. tostring(count)); "
+                "assert(vim.api.nvim_get_hl(0, { name = 'HyprVibeDashHiddenCursor' }).blend == 100, 'hl lost after ColorScheme'); "
+                "local other_buf = vim.api.nvim_create_buf(false, true); vim.api.nvim_set_current_buf(other_buf); vim.api.nvim_exec_autocmds('BufEnter', {}); "
+                "assert(vim.o.guicursor == orig_gc, 'guicursor not restored leaving dashboard'); "
+                "vim.api.nvim_set_current_buf(dash_buf); vim.api.nvim_exec_autocmds('BufEnter', {}); "
+                "assert(vim.o.guicursor:find('HyprVibeDashHiddenCursor', 1, true), 'cursor not re-hidden returning to dashboard'); "
+                "vim.api.nvim_exec_autocmds('VimLeavePre', {}); "
+                "assert(vim.o.guicursor == orig_gc, 'guicursor not restored on VimLeavePre'); "
+                "local cs = require('plugins.colorschemes'); "
+                "assert(#cs == 6, 'expected 6 consolidated colorschemes'); "
+                "local fx = nil; for _, s in ipairs(cs) do if s.name == 'flexoki' then fx = s end end; "
+                "assert(fx and fx[1] == 'kepano/flexoki-neovim' and fx.opts == nil and fx.config == nil, 'flexoki spec must stay uncustomized'); "
+                "local lsp = require('plugins.lsp'); "
+                "assert(#lsp == 3, 'expected 3 consolidated lsp specs'); "
+                "print('NVIM_OK timers=' .. tostring(timers_created) .. ' fl=' .. t.theme_map['flexoki-light'])"
+            )
+            res_probe = subprocess.run(
+                ["nvim", "--headless", "-u", "NONE", "-c", f"lua {probe}", "-c", "qa!"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(res_probe.returncode, 0, res_probe.stderr + res_probe.stdout)
+            combined = res_probe.stdout + res_probe.stderr
+            self.assertIn("NVIM_OK timers=0 fl=flexoki-light", combined)
+
+            # 3. Real unstubbed switch check (when flexoki plugin is installed)
+            real_probe = (
+                "if vim.fn.isdirectory(vim.fn.stdpath('data') .. '/lazy/flexoki') == 0 then "
+                "  print('NVIM_REAL_SKIP'); return end; "
+                "local t = require('config.theme'); "
+                f"t.theme_file = {os.path.join(tmp, 'none.name')!r}; t.colors_file = {os.path.join(tmp, 'none.toml')!r}; "
+                "local events = 0; "
+                "vim.api.nvim_create_autocmd('ColorScheme', { callback = function() events = events + 1 end }); "
+                "events = 0; t.apply_theme('flexoki-light'); "
+                "local fx_bg = string.format('#%06x', vim.api.nvim_get_hl(0, { name = 'Normal' }).bg); "
+                "assert(vim.o.background == 'light' and fx_bg == '#fffcf0', 'flexoki-light bg=' .. fx_bg .. ' mode=' .. vim.o.background); "
+                "assert(events == 1, 'flexoki-light fired ' .. tostring(events) .. ' ColorScheme events'); "
+                "events = 0; t.apply_theme('monochrome-light'); "
+                "assert(vim.o.background == 'dark' and vim.g.colors_name == 'immortal', 'monochrome-light cs=' .. tostring(vim.g.colors_name) .. ' mode=' .. vim.o.background); "
+                "assert(events == 1, 'monochrome-light fired ' .. tostring(events) .. ' ColorScheme events'); "
+                "events = 0; t.apply_theme('everforest'); "
+                "local ef_bg = string.format('#%06x', vim.api.nvim_get_hl(0, { name = 'Normal' }).bg); "
+                "assert(vim.o.background == 'dark' and ef_bg == '#272e33', 'everforest bg=' .. ef_bg .. ' mode=' .. vim.o.background); "
+                "assert(events == 1, 'everforest fired ' .. tostring(events) .. ' ColorScheme events'); "
+                "print('NVIM_REAL_OK')"
+            )
+            res_real = subprocess.run(
+                ["nvim", "--headless", "-c", f"lua {real_probe}", "-c", "qa!"],
+                env=boot_env,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            self.assertEqual(res_real.returncode, 0, res_real.stderr + res_real.stdout)
+            real_out = res_real.stdout + res_real.stderr
+            self.assertTrue("NVIM_REAL_OK" in real_out or "NVIM_REAL_SKIP" in real_out, real_out)
+
         with open(os.path.join(nvim_root, "lua/plugins/dashboard.lua"), "r", encoding="utf-8") as f:
             dash_src = f.read()
         self.assertNotIn("new_timer", dash_src, "dashboard.lua must not run a shimmer timer")

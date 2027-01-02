@@ -30,7 +30,7 @@ require("lazy").setup({
     version = false, -- always use the latest git commit
     -- version = "*", -- try installing the latest stable version for plugins that support semver
   },
-  install = { colorscheme = { "catppuccin", "everforest", "gruvbox", "tokyonight", "immortal" } },
+  install = { colorscheme = { "catppuccin", "everforest", "gruvbox", "tokyonight", "immortal", "flexoki-light" } },
   checker = {
     enabled = false, -- manual updates via :Lazy (git handled from terminal)
     notify = false,

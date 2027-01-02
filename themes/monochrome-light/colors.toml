@@ -1,42 +1,44 @@
 mode = "light"
 
-# Pure monochrome ink-on-paper chrome anchored on bright grey #cccccc.
-accent = "#1f1f1f"
-accent_alt = "#4f4f4f"
-selection = "#a4a4a4"
-muted = "#3f3f3f"
+# Pure neutral monochrome ink-on-paper anchored on crisp #f2f2f2.
+# Every UI and semantic role is strictly grayscale (R == G == B);
+# only the ANSI color variables below carry Modus Operandi chromatic hues.
+accent = "#141414"
+accent_alt = "#4a4a4a"
+selection = "#c6c6c6"
+muted = "#595959"
 
 black = "#000000"
 white = "#f2f2f2"
 
-background = "#cccccc"
-dark_background = "#bcbcbc"
-darker_background = "#b0b0b0"
-lighter_background = "#dcdcdc"
+background = "#f2f2f2"
+dark_background = "#e6e6e6"
+darker_background = "#dadada"
+lighter_background = "#dadada"
 
-# Legacy brightness aliases (fixed light_foreground so emphasis is stronger than body foreground)
-foreground = "#1f1f1f"
-dark_foreground = "#616161"
-light_foreground = "#050505"
+# Legacy brightness aliases
+foreground = "#1a1a1a"
+dark_foreground = "#767676"
+light_foreground = "#000000"
 bright_foreground = "#000000"
 
-# Semantic roles (sharp ink-on-paper elevation & typography hierarchy)
-surface = "#cccccc"
-surface_sunken = "#b8b8b8"
-surface_raised = "#dcdcdc"
+# Semantic roles (strictly monochrome elevation, border, status, and typography hierarchy)
+surface = "#f2f2f2"
+surface_sunken = "#e6e6e6"
+surface_raised = "#dadada"
 title = "#000000"
-text_subtle = "#3f3f3f"
-text_disabled = "#616161"
-border = "#8a8a8a"
-border_focused = "#111111"
-divider = "#a6a6a6"
+text_subtle = "#595959"
+text_disabled = "#767676"
+border = "#b0b0b0"
+border_focused = "#000000"
+divider = "#d0d0d0"
 on_selection = "#000000"
-success = "#005f00"
-warning = "#654d00"
-error = "#a60000"
-info = "#005580"
+success = "#333333"
+warning = "#4a4a4a"
+error = "#000000"
+info = "#595959"
 
-# Official Modus Operandi (GNU Emacs) accessible light-theme palette.
+# Official Modus Operandi (GNU Emacs) accessible light-theme ANSI palette
 red = "#a60000"
 yellow = "#6f5500"
 orange = "#8a290f"

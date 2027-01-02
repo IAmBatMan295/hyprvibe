@@ -858,7 +858,7 @@ class TestThemeEngineAndSwitcher(unittest.TestCase):
         tm_bin = os.path.join(REPO, "bin/helpers/theme-manager.sh")
 
         # 1. Every repo theme has a valid, duplicate-free wallpaper.palette (>= 12 stops);
-        #    monochrome contains only pure neutral grayscale stops (R == G == B).
+        #    monochrome and monochrome-light contain only pure neutral grayscale stops (R == G == B).
         for tname in sorted(os.listdir(themes_root)):
             tdir = os.path.join(themes_root, tname)
             if not os.path.isfile(os.path.join(tdir, "colors.toml")):
@@ -875,10 +875,10 @@ class TestThemeEngineAndSwitcher(unittest.TestCase):
                     stops.append(s.lower())
             self.assertGreaterEqual(len(stops), 12, f"{tname}/wallpaper.palette has fewer than 12 stops")
             self.assertEqual(len(stops), len(set(stops)), f"{tname}/wallpaper.palette has duplicate stops")
-            if tname == "monochrome":
+            if tname in ("monochrome", "monochrome-light"):
                 for h in stops:
-                    self.assertEqual(h[1:3], h[3:5], f"monochrome stop not grayscale: {h}")
-                    self.assertEqual(h[3:5], h[5:7], f"monochrome stop not grayscale: {h}")
+                    self.assertEqual(h[1:3], h[3:5], f"{tname} stop not grayscale: {h}")
+                    self.assertEqual(h[3:5], h[5:7], f"{tname} stop not grayscale: {h}")
 
         # 2. theme-manager.sh --create copies monochrome wallpaper.palette, and
         #    wallpaper-theming.sh --headless invokes lutgen with full-precision -l=16 CLUT (never -p),
@@ -1136,12 +1136,19 @@ class TestStageBContracts(unittest.TestCase):
                 "background": "#1e1e2e",
                 "accent_rgb": "161,160,250",
             },
+            "flexoki-light": {
+                "mode": "light",
+                "accent": "#1c6c66",
+                "on_accent": "#fffcf0",
+                "background": "#fffcf0",
+                "accent_rgb": "28,108,102",
+            },
             "monochrome-light": {
                 "mode": "light",
-                "accent": "#1f1f1f",
-                "on_accent": "#cccccc",
-                "background": "#cccccc",
-                "accent_rgb": "31,31,31",
+                "accent": "#141414",
+                "on_accent": "#f2f2f2",
+                "background": "#f2f2f2",
+                "accent_rgb": "20,20,20",
             },
         }
         with tempfile.TemporaryDirectory() as tmp:
@@ -1179,6 +1186,20 @@ class TestStageBContracts(unittest.TestCase):
                 self.assertEqual(r2.returncode, 0, r2.stderr)
                 after = {p: os.stat(p).st_ino for p in (sddm_conf, shell_toml, gtk_css)}
                 self.assertEqual(before, after, f"{theme}: unchanged sync-appearance rewrote target file(s)")
+
+            # Every non-ANSI role in monochrome-light/colors.toml must remain strictly grayscale (R == G == B)
+            import tomllib
+            ansi_keys = {
+                "red", "yellow", "orange", "green", "cyan", "blue", "magenta", "brown",
+                "bright_red", "bright_yellow", "bright_green", "bright_cyan", "bright_blue", "bright_magenta",
+            }
+            with open(os.path.join(themes_root, "monochrome-light/colors.toml"), "rb") as mf:
+                ml_colors = tomllib.load(mf)
+            for k, v in ml_colors.items():
+                if k in ansi_keys or not (isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v)):
+                    continue
+                self.assertEqual(v[1:3].lower(), v[3:5].lower(), f"monochrome-light {k}={v} not grayscale")
+                self.assertEqual(v[3:5].lower(), v[5:7].lower(), f"monochrome-light {k}={v} not grayscale")
 
     def test_cli_list_current_get_and_override_merge(self):
         with tempfile.TemporaryDirectory() as tmp:
