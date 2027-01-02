@@ -1,4 +1,4 @@
--- Framed Poster dashboard (77-col rounded frame, static 70-col NEOVIM logo,
+-- Framed Poster dashboard (77-col rounded frame, centered 70-col NEOVIM logo,
 -- 2x5 key matrix covering all preset keys, startup stats in bottom border).
 local WIDTH = 77
 local INNER_W = WIDTH - 2
@@ -54,12 +54,12 @@ local function setup_hidden_cursor()
 end
 
 local LOGO_LINES = {
-  "::::    ::: :::::::::: ::::::::  :::     ::: ::::::::::: ::::     ::::",
-  ":+:+:   :+: :+:       :+:    :+: :+:     :+:     :+:     +:+:+: :+:+:+",
-  ":+:+:+  +:+ +:+       +:+    +:+ +:+     +:+     +:+     +:+ +:+:+ +:+",
-  "+#+ +:+ +#+ +#++:++#  +#+    +:+ +#+     +:+     +#+     +#+  +:+  +#+",
-  "+#+  +#+#+# +#+       +#+    +#+  +#+   +#+      +#+     +#+       +#+",
-  "#+#   #+#+# #+#       #+#    #+#   #+#+#+#       #+#     #+#       #+#",
+  "####    ### ########## ########  ###     ### ########### ####     ####",
+  "#####   ### ###       ###    ### ###     ###     ###     ###### ######",
+  "######  ### ###       ###    ### ###     ###     ###     ### ##### ###",
+  "### ### ### ########  ###    ### ###     ###     ###     ###  ###  ###",
+  "###  ###### ###       ###    ###  ###   ###      ###     ###       ###",
+  "###   ##### ###       ###    ###   #######       ###     ###       ###",
   "###    #### ########## ########      ###     ########### ###       ###",
 }
 
@@ -173,8 +173,13 @@ local function poster_section(self)
     hrule("╭", "╮"),
     box_row({}),
   }
+  local logo_w = 0
   for _, line in ipairs(LOGO_LINES) do
-    items[#items + 1] = box_row({ { "  " }, { line, hl = HEADER_HL } })
+    logo_w = math.max(logo_w, dw(line))
+  end
+  local logo_pad = string.rep(" ", math.max(0, math.floor((INNER_W - logo_w) / 2)))
+  for _, line in ipairs(LOGO_LINES) do
+    items[#items + 1] = box_row({ { logo_pad }, { line, hl = HEADER_HL } })
   end
   items[#items + 1] = box_row({})
   items[#items + 1] = hrule("├", "┤")
